@@ -128,6 +128,13 @@ async def _parse_attempt_request(
                 for key in ("word_timestamps", "pause_durations_ms"):
                     if key in values:
                         values[key] = _decode_list_field(values[key])
+                for key in ("replay_count", "duration_ms"):
+                    field_value = values.get(key)
+                    if isinstance(field_value, str):
+                        try:
+                            values[key] = int(field_value)
+                        except ValueError as exc:
+                            raise _invalid() from exc
                 payload = SpeechAttemptRequest.model_validate(values)
         else:
             raise _invalid(415, "unsupported_media_type")

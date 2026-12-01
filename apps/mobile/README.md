@@ -1,16 +1,39 @@
-# Mobile placeholder
+# Read Together
 
-Reserved for one React Native application using TypeScript.
+Expo + React Native Web prototype for Component 3 Guided Oral Reading and
+Pronunciation Practice.
 
-No React Native project, dependency manifest, native project, or application feature
-has been scaffolded. Decide between Expo development builds and React Native CLI
-after checking required native recording/speech support, then use the supported
-template for that toolchain.
+## Run on Expo Web
 
-Future conventions:
-- Feature folders mirror the seven backend modules.
-- All server requests use the shared backend under /api/v1.
-- API types come from packages/api-client; never access PostgreSQL directly.
-- Only public configuration such as API_BASE_URL belongs in the mobile bundle.
-- Store session tokens using platform-backed secure storage, never plain AsyncStorage.
-- Build accessible reading controls and component tests when UI work is authorized.
+```powershell
+cd apps\mobile
+npm install
+$env:EXPO_PUBLIC_API_BASE_URL = "http://localhost:8000/api/v1"
+npm run web
+```
+
+`EXPO_PUBLIC_API_BASE_URL` is public client configuration, not a credential. The
+backend must be running and configured with the Expo Web origin in `CORS_ORIGINS`.
+Microphone capture requires localhost or HTTPS, and the browser will ask for
+permission.
+
+## Prototype capabilities
+
+- Sign in through the shared backend and select an authorized learner.
+- Choose no-audio, fixed-speed, or adaptive-audio reading conditions.
+- Narrate passages with word highlighting, selectable voices, and voice speed.
+- Capture browser speech recognition with MediaRecorder as a transcription fallback;
+  submit transcript timestamps, detected pauses, and replay counts to Component 3.
+- Review aligned word feedback, adaptive actions, session metrics, and the
+  Component 4 handoff payload.
+- Practice unmastered words with Web Speech Recognition.
+
+On native iOS/Android, tokens use Expo SecureStore. In the web prototype, tokens use
+`localStorage` where available with a memory-only fallback. Browser local storage is
+readable by JavaScript on the page and is not equivalent to native secure storage;
+do not use this prototype with real learner credentials until the web authentication
+storage policy has received security review. Audio remains in memory and is only
+uploaded when browser speech recognition did not return a transcript.
+
+The UI prefers an installed OpenDyslexic font and falls back to system readable
+fonts; spacing and line height remain generous without downloading fonts.

@@ -420,6 +420,7 @@ def complete_session(
         row.wer_score = round(wer, 4)
         row.wcpm = round(wcpm, 2)
         row.total_duration_ms = duration_ms
+        row.replay_count += payload.replay_count
         row.updated_at = now
         summary = SpeechSessionSummary(
             id=row.id,

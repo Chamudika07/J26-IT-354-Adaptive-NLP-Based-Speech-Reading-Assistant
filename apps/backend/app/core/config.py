@@ -2,6 +2,7 @@
 
 from pathlib import Path
 from typing import Literal
+from urllib.parse import urlsplit
 
 from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -51,6 +52,7 @@ class Settings(DatabaseSettings):
     openai_api_key: SecretStr | None = Field(default=None, repr=False)
     speech_whisper_model: str = Field(default="whisper-1", min_length=1, max_length=100)
     speech_asr_timeout_seconds: int = Field(default=30, ge=5, le=120)
+    cors_origins: str = "http://localhost:8081,http://localhost:19006,http://localhost:3000"
 
     jwt_signing_key: SecretStr
     jwt_issuer: str = Field(default="adaptive-assistant", min_length=1, max_length=200)
@@ -74,6 +76,39 @@ class Settings(DatabaseSettings):
         if not value.strip() or value != value.strip():
             raise ValueError("Use a nonblank identifier without surrounding whitespace")
         return value
+
+    @field_validator("cors_origins")
+    @classmethod
+    def validate_cors_origins(cls, value: str) -> str:
+        origins = [origin.strip() for origin in value.split(",")]
+        if not origins or any(not origin for origin in origins):
+            raise ValueError("Provide a comma-separated list of HTTP(S) origins")
+        for origin in origins:
+            parsed = urlsplit(origin)
+            if (
+                parsed.scheme not in {"http", "https"}
+                or not parsed.netloc
+                or parsed.path
+                or parsed.query
+                or parsed.fragment
+                or parsed.username
+                or parsed.password
+                or origin == "*"
+            ):
+                raise ValueError("Each CORS origin must be an HTTP(S) origin without a path")
+            try:
+                port = parsed.port
+            except ValueError as exc:
+                raise ValueError("Each CORS origin must use a valid port") from exc
+            if port is not None and not 1 <= port <= 65535:
+                raise ValueError("Each CORS origin must use a valid port")
+        if len(set(origins)) != len(origins):
+            raise ValueError("CORS origins must be unique")
+        return ",".join(origins)
+
+    @property
+    def cors_origin_list(self) -> list[str]:
+        return self.cors_origins.split(",")
 
     @model_validator(mode="after")
     def validate_lifetimes(self) -> "Settings":

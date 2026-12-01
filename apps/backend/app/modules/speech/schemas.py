@@ -47,6 +47,7 @@ class SpeechAttemptRequest(Schema):
 
 class SpeechSessionCompleteRequest(Schema):
     total_duration_ms: Annotated[int, Field(strict=True, ge=0, le=86_400_000)]
+    replay_count: Annotated[int, Field(strict=True, ge=0, le=100)] = 0
 
 
 class DifficultWordPracticeRequest(Schema):

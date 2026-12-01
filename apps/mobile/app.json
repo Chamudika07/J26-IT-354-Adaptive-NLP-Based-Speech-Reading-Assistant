@@ -1,0 +1,19 @@
+{
+  "expo": {
+    "name": "Read Together",
+    "slug": "read-together",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "ios": {
+      "supportsTablet": true
+    },
+    "web": {
+      "bundler": "metro",
+      "name": "Read Together",
+      "shortName": "Read Together",
+      "themeColor": "#f8f2e7",
+      "backgroundColor": "#f8f2e7"
+    }
+  }
+}
