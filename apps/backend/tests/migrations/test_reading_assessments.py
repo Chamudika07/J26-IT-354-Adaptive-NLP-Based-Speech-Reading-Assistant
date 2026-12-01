@@ -33,6 +33,9 @@ def test_0005_upgrade_preserves_data_and_downgrade_reupgrade(postgres_engine):
             "reading_material_extraction_pages",
             "reading_assessment_sessions",
             "reading_assessment_results",
+            "oral_reading_sessions",
+            "oral_reading_attempts",
+            "learner_difficult_words",
         }
         assert set(inspect(connection).get_table_names()) - tables == added
         assert (
@@ -43,7 +46,7 @@ def test_0005_upgrade_preserves_data_and_downgrade_reupgrade(postgres_engine):
             assert connection.scalar(text(f"SELECT count(*) FROM {table}")) == 0
         assert (
             connection.scalar(text("SELECT version_num FROM alembic_version"))
-            == "0008_pdf_text_extraction"
+            == "0009_speech_oral_reading"
         )
         command.check(config)
         command.downgrade(config, "0005_auth_sessions")

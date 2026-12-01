@@ -43,7 +43,7 @@ def test_migration_upgrade_paths_and_role_only_seed(postgres_engine, start):
             "administrator",
         }
         assert connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == (
-            "0008_pdf_text_extraction"
+            "0009_speech_oral_reading"
         )
         command.check(config)
 

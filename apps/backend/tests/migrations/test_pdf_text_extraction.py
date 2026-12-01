@@ -51,6 +51,9 @@ def test_pdf_upgrade_downgrade_preserves_plain_text(postgres_engine):
             "reading_material_sources",
             "reading_material_extraction_runs",
             "reading_material_extraction_pages",
+            "oral_reading_sessions",
+            "oral_reading_attempts",
+            "learner_difficult_words",
         }
         assert (
             connection.scalar(
@@ -61,7 +64,7 @@ def test_pdf_upgrade_downgrade_preserves_plain_text(postgres_engine):
         )
         assert (
             connection.scalar(text("SELECT version_num FROM alembic_version"))
-            == "0008_pdf_text_extraction"
+            == "0009_speech_oral_reading"
         )
         command.check(config)
         command.downgrade(config, "0007_reading_material_processing")

@@ -40,6 +40,9 @@ def test_sprint_one_to_auth_preserves_existing_rows(postgres_engine):
             "reading_material_extraction_pages",
             "reading_assessment_sessions",
             "reading_assessment_results",
+            "oral_reading_sessions",
+            "oral_reading_attempts",
+            "learner_difficult_words",
         }
         assert (
             connection.execute(
