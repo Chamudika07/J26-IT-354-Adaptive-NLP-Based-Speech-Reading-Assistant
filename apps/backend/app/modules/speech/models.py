@@ -187,7 +187,8 @@ class LearnerDifficultWord(UUIDPrimaryKeyMixin, TimestampMixin, VersionMixin, Ba
             name="normalized_word_valid",
         ),
         CheckConstraint(
-            "error_count >= 0 AND replay_count >= 0 AND hesitation_count >= 0",
+            "error_count >= 0 AND replay_count >= 0 AND hesitation_count >= 0 "
+            "AND practice_attempt_count >= 0",
             name="counts_nonnegative",
         ),
         CheckConstraint(
@@ -216,6 +217,9 @@ class LearnerDifficultWord(UUIDPrimaryKeyMixin, TimestampMixin, VersionMixin, Ba
         Integer, nullable=False, default=0, server_default=text("0")
     )
     hesitation_count: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default=text("0")
+    )
+    practice_attempt_count: Mapped[int] = mapped_column(
         Integer, nullable=False, default=0, server_default=text("0")
     )
     last_error_type: Mapped[str | None] = mapped_column(String(24), nullable=True)

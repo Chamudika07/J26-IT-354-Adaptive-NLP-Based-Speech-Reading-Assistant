@@ -46,6 +46,9 @@ def test_registered_foundation_tables_only() -> None:
         "learner_preferences",
         "consent_notice_versions",
         "consent_records",
+        "oral_reading_sessions",
+        "oral_reading_attempts",
+        "learner_difficult_words",
     }
     for table in target_metadata.tables.values():
         assert list(table.primary_key.columns.keys()) == ["id"]

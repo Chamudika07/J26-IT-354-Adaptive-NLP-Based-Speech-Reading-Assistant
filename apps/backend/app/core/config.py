@@ -48,6 +48,9 @@ class Settings(DatabaseSettings):
     """Runtime security settings; migrations need only DatabaseSettings."""
 
     pdf_storage_root: Path | None = Field(default=None, repr=False)
+    openai_api_key: SecretStr | None = Field(default=None, repr=False)
+    speech_whisper_model: str = Field(default="whisper-1", min_length=1, max_length=100)
+    speech_asr_timeout_seconds: int = Field(default=30, ge=5, le=120)
 
     jwt_signing_key: SecretStr
     jwt_issuer: str = Field(default="adaptive-assistant", min_length=1, max_length=200)
