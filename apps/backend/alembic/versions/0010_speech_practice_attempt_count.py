@@ -1,6 +1,6 @@
 """Track pronunciation practice attempts on difficult words.
 
-Revision ID: 0010_speech_practice_attempt_count
+Revision ID: 0010_speech_practice_count
 Revises: 0009_speech_oral_reading
 """
 
@@ -9,7 +9,7 @@ from collections.abc import Sequence
 import sqlalchemy as sa
 from alembic import op
 
-revision: str = "0010_speech_practice_attempt_count"
+revision: str = "0010_speech_practice_count"
 down_revision: str | Sequence[str] | None = "0009_speech_oral_reading"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
