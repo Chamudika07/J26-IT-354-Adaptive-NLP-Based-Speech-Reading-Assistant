@@ -56,6 +56,7 @@ interface Recognition extends EventTarget {
   lang: string;
   onresult: ((event: RecognitionEvent) => void) | null;
   onerror: ((event: Event & { error?: string }) => void) | null;
+  onend: (() => void) | null;
   start(): void;
   stop(): void;
 }
