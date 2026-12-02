@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import * as fs from "expo-file-system/legacy";
 import * as sharing from "expo-sharing";
+import { ScrollView } from "react-native";
 import App from "../../../../App";
 import bundledArtifact from "../preview/connectedSessionPreview.json";
 import replay from "../preview/connectedSessionReplay.json";
@@ -25,6 +26,10 @@ jest.mock("expo-file-system/legacy", () => ({
   deleteAsync: jest.fn(async () => { mockDisk = null; }),
 }));
 jest.mock("expo-sharing", () => ({ isAvailableAsync: jest.fn(async () => true), shareAsync: jest.fn(async () => {}) }));
+beforeAll(() => {
+  // Load React Native's lazy ScrollView module before the first timed render.
+  void ScrollView;
+});
 beforeEach(() => { publishScenario(null); process.env.EXPO_PUBLIC_COMPONENT4_DEVELOPER_TOOLS = "1"; mockDisk = null; mockExport = null; jest.clearAllMocks(); });
 afterEach(() => jest.restoreAllMocks());
 const gates = { enabled: true, development: true, demoMode: true, role: "learner" as const };
