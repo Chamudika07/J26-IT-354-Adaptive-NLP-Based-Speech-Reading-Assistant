@@ -547,5 +547,12 @@ def test_role_adapter_service_failures_remain_sanitized(
 
 
 def test_reporting_routes_use_existing_private_adapters() -> None:
-    assert len(router.routes) == 4
+    assert {(route.path, frozenset(route.methods)) for route in router.routes} == {
+        ("/learners/{learner_id}/progress", frozenset({"GET"})),
+        ("/learners/{learner_id}/guardian-summary", frozenset({"GET"})),
+        ("/learners/{learner_id}/educator-analytics", frozenset({"GET"})),
+        ("/reading-sessions", frozenset({"POST"})),
+        ("/learners/{learner_id}/ai-report", frozenset({"POST"})),
+        ("/demo/synthetic-ai-report", frozenset({"POST"})),
+    }
     assert not hasattr(api_adapters, "router")

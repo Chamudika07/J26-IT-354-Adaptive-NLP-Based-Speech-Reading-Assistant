@@ -160,3 +160,30 @@ class totals, as in the existing report generator. No student rankings or pooled
 performance averages are introduced. Native class sharing and other report types
 are unchanged. Existing browser popup, printing, stale-selection and save limitations
 apply; saving is never automatically confirmed.
+
+## Newly generated authenticated learner reports
+
+The separate Generate AI Report action in the Learner Live Mode report view calls
+Component 4's authenticated, consent-protected local report endpoint. A successful
+validated response is held in current component state; account, learner or period
+changes invalidate it. Only that successful report enables the generated-report PDF.
+The existing renderer and native/browser exporters are reused; exporting never
+calls a model or replaces the selected narrative. Live reports omit the old fixed
+Demo Learner / DEMO-001 identity and January synthetic-snapshot disclosures.
+The independently saved synthetic snapshot and its opt-in gates are unchanged.
+
+The shared consent evaluator is not integrated yet. The current real endpoint
+therefore fails closed with consent_required, before any model request. Mocked
+synthetic API tests do not establish production consent integration or real inference.
+See `docs/component-4-live-ai-reports.md` at repository root for configuration,
+contracts, privacy limitations and manual acceptance steps.
+## Newly generated fixed-fixture synthetic reports
+
+The development-only **Generate Synthetic AI Report** action uses the existing fixed
+fictional fixture, independently of dashboard sessions and the bundled saved snapshot.
+Its PDF action exports the same newly validated response with a **NEWLY GENERATED
+SYNTHETIC REPORT** disclosure and no additional AI call. On web, **Print / Save
+Synthetic AI Report as PDF** opens a dedicated report window; select **Save as PDF**
+in the browser print dialog. iOS/Android retain Expo Print and native sharing.
+Configuration: `docs/component-4-synthetic-ai-demo.md`. Protected live report
+authentication and consent are unchanged.

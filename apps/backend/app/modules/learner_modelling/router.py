@@ -1,6 +1,6 @@
 """Authenticated Component 4 HTTP boundaries; consent remains deny-by-default.
 
-No synthetic consent, demo data or AI provider is installed by this router.
+No synthetic consent or demo data is installed by this router.
 """
 
 import os as _pp1_os
@@ -12,7 +12,7 @@ from pydantic import AwareDatetime, ValidationError
 
 from app.core.exceptions import SecurityError
 from app.modules.auth.dependencies import Authenticated, Database
-from app.modules.learner_modelling import api_adapters, service
+from app.modules.learner_modelling import api_adapters, live_reports, service
 from app.modules.learner_modelling.api_contracts import ReportingRequest, SessionIngestReceipt
 from app.modules.learner_modelling.dashboard_projections import (
     EducatorAnalyticsProjection,
@@ -20,7 +20,14 @@ from app.modules.learner_modelling.dashboard_projections import (
     LearnerProgressProjection,
 )
 from app.modules.learner_modelling.historical import CANDIDATE_MAX_HISTORICAL_SESSIONS
+from app.modules.learner_modelling.live_reports import GeneratedLearnerReport
+from app.modules.learner_modelling.report_evidence import (
+    ReportEvidenceError,
+    build_structured_report,
+)
 from app.modules.learner_modelling.schemas import ReadingSessionIngest
+from app.modules.learner_modelling.synthetic_report_display import LocalReportSnapshot
+from app.modules.learner_modelling.synthetic_reports import generate_synthetic_report
 
 router = APIRouter(
     responses={
@@ -117,6 +124,28 @@ def ingest_session(
     return receipt
 
 
+@router.post("/learners/{learner_id}/ai-report", response_model=GeneratedLearnerReport)
+async def generate_ai_report(
+    principal: Authenticated, db: Database, query: ReportQuery, consent: Consent, response: Response
+) -> GeneratedLearnerReport:
+    response.headers["Cache-Control"] = "no-store"
+    # Authorization and active consent precede all provider configuration or network access.
+    evidence = api_adapters._read_learner_progress(db, principal, query, consent_checker=consent)
+    try:
+        result = await live_reports.generate_authorized_report(query.learner_id, evidence)
+        # Recheck authorization, consent and evidence after the bounded generation wait.
+        current = api_adapters._read_learner_progress(db, principal, query, consent_checker=consent)
+        if build_structured_report(current).narrative_request != result.approved_request:
+            raise SecurityError(
+                409, "report_evidence_changed", "Reading evidence changed; generate a new report"
+            )
+        return result
+    except ReportEvidenceError:
+        raise SecurityError(
+            503, "ai_report_unavailable", "AI report generation is unavailable"
+        ) from None
+
+
 # Separate fictional-resource boundary; production route policies above are unchanged.
 
 if _pp1_os.getenv("APP_ENV") == "development" and _pp1_os.getenv("READBUDDY_PP1_ENABLED") == "1":
@@ -124,3 +153,11 @@ if _pp1_os.getenv("APP_ENV") == "development" and _pp1_os.getenv("READBUDDY_PP1_
     from app.modules.learner_modelling.pp1_demo import router as _pp1_router
 
     router.include_router(_pp1_router)
+
+
+router.add_api_route(
+    "/demo/synthetic-ai-report",
+    generate_synthetic_report,
+    methods=["POST"],
+    response_model=LocalReportSnapshot,
+)

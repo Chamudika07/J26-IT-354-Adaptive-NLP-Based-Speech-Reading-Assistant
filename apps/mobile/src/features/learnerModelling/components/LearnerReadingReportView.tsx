@@ -2,6 +2,7 @@ import { useState, type ReactNode } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { developerToolsEnabled } from "../preview/developerTools";
 import { readBundledLocalSnapshot, selectLocalReportSnapshot } from "../preview/localReportSnapshot";
+import { SyntheticAiReport } from "./SyntheticAiReport";
 import { LocalAiPdfButton } from "./LocalAiPdfButton";
 import { palette, radii } from "../theme";
 
@@ -35,6 +36,7 @@ export function LearnerReadingReportView({ metrics, periodStart, periodEnd, curr
         {__DEV__ && allowSaved ? <Text style={styles.disclosure}>PDF export is available for the saved AI report below.</Text> : null}
       </View> : null}
     </View>
+    {__DEV__ && allowSaved ? <SyntheticAiReport /> : null}
     {__DEV__ && allowSaved ? <View testID="previously-saved-ai-report" style={styles.card}>
       <Text accessibilityRole="header" style={styles.heading}>Previously Saved AI Report</Text>
       <Text style={styles.body}>Created earlier using sample reading data.</Text>

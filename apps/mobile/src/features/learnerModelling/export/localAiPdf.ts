@@ -1,3 +1,5 @@
+import { validGeneratedReport, type GeneratedReport } from "../data/generatedReport";
+import type { LiveConnection, ReportingWindow } from "../data/component4Client";
 import { openBrowserReport } from "./browserAiPdf";
 import { printToFileAsync } from "expo-print";
 import { isAvailableAsync, shareAsync } from "expo-sharing";
@@ -32,7 +34,7 @@ export function escapeHtml(value: string): string {
   })[character]!);
 }
 
-function metricRows(report: LocalReportSnapshot): string {
+function metricRows(report: Pick<LocalReportSnapshot, "statements">): string {
   const definitions = [
     { key: "reading_accuracy", name: "Reading accuracy", unit: "Correct words (%)", multiplier: 100 },
     { key: "reading_fluency_wpm", name: "Reading fluency", unit: "Words per minute", multiplier: 1 },
@@ -55,12 +57,15 @@ function metricRows(report: LocalReportSnapshot): string {
 
 /** Offline HTML only. Demo identity labels are fixed display text, never input or telemetry. */
 export function buildLocalAiReportHtml(value: unknown, context: PdfSelection): string {
-  const report = selected(value, context);
+  return renderAiReportHtml(selected(value, context));
+}
+
+function renderAiReportHtml(report: Pick<LocalReportSnapshot, "statements" | "source" | "model" | "generatedAt" | "reportingStartUtc" | "reportingEndUtc">, live = false, freshSynthetic = false): string {
   const sessionStatement = report.statements.find((text) => /^The reporting period contains \d+ recorded sessions\.$/.test(text));
   const sessions = sessionStatement?.match(/contains (\d+) recorded sessions/)?.[1];
   const period = `${report.reportingStartUtc.slice(0, 10)} to ${report.reportingEndUtc.slice(0, 10)} (end exclusive, UTC)`;
   const metadata = `<p class="metadata">Source: ${escapeHtml(report.source)} | Model: ${escapeHtml(report.model)}<br>Generated on computer: ${escapeHtml(report.generatedAt.replace("T", " ").replace("+00:00", " UTC"))}</p>`;
-  const disclosure = "SYNTHETIC LOCAL AI PREVIEW - NOT REAL LEARNER DATA";
+  const disclosure = live ? "VALIDATED LOCAL AI REPORT - ADVISORY ONLY" : "SYNTHETIC LOCAL AI PREVIEW - NOT REAL LEARNER DATA";
   const statement = (text: string) => `<p class="statement">${escapeHtml(text)}</p>`;
   const firstStatement = report.statements[0];
   const remaining = report.statements.slice(1);
@@ -99,15 +104,15 @@ export function buildLocalAiReportHtml(value: unknown, context: PdfSelection): s
     <p class="disclosure">${disclosure}</p>
     <p class="advisory"><strong>ADVISORY ONLY</strong> - Educational observations, not a diagnosis. No support or difficulty settings are changed.</p>
   </header>
-  <section class="student" aria-label="Demo student information"><h2>Student Information</h2>
+  ${live ? "" : `<section class="student" aria-label="Demo student information"><h2>Student Information</h2>
     <dl><div><dt>Student Name</dt><dd>Demo Learner</dd></div><div><dt>Student ID</dt><dd>DEMO-001</dd></div><div><dt>Data Type</dt><dd>Sample Data</dd></div></dl>
     <p>Display-only demo identifiers - not an authoritative learner identity. No identity is inferred from reading sessions.</p>
-  </section>
+  </section>`}
   <p class="period">Reporting period: ${escapeHtml(period)}</p>
-  <p>${sessions === undefined ? "Session count unavailable." : `${sessions} recorded synthetic sessions.`}</p>
+  <p>${sessions === undefined ? "Session count unavailable." : `${sessions} ${live ? "recorded sessions" : "recorded synthetic sessions"}.`}</p>
   ${metadata}
-  <p class="muted">OFFLINE SNAPSHOT - Downloading does not generate a new report. This January fixture is separate from dashboard and newly entered sample sessions.</p>
-  <h2>Your reading measurements</h2>
+  <p class="muted">${live ? "Generated from authorized evidence for the reporting period below. Exporting does not regenerate AI text." : freshSynthetic ? "NEWLY GENERATED SYNTHETIC REPORT - Fixed fictional fixture, separate from dashboard sessions. Exporting does not call AI again." : "OFFLINE SNAPSHOT - Downloading does not generate a new report. This January fixture is separate from dashboard and newly entered sample sessions."}</p>
+  <h2>${live ? "Context 1 reading measurements" : "Your reading measurements"}</h2>
   <table aria-label="Reading measurements and validated explanations"><thead><tr><th class="measure">Measurement</th><th class="value">First</th><th class="value">Latest</th><th class="meaning">What the measurements say</th></tr></thead><tbody>${metricRows(report)}</tbody></table>
   <p class="muted">Friendly labels and unit conversions above are display-only. They describe recorded reading, not ability. Missing measurements are not zero. Full source statements below keep their original wording and units.</p>
   <section class="source-statements" aria-label="Unchanged validated source statements">
@@ -115,7 +120,7 @@ export function buildLocalAiReportHtml(value: unknown, context: PdfSelection): s
     ${firstStatement === undefined ? "" : statement(firstStatement)}</div>
     ${remaining.slice(0, -2).map(statement).join("")}
     <div class="closing">${remaining.slice(-2).map(statement).join("")}
-      <footer><strong>ADVISORY ONLY</strong> - Sample data, not a real learner record. Saved synthetic local AI report; no additional AI content or recommendations were generated for this PDF. Production learner reports remain inactive.</footer>
+      <footer><strong>ADVISORY ONLY</strong> - ${live ? "Validated local AI report. Exported statements are identical to the displayed report. No new AI content or support changes were generated during export." : freshSynthetic ? "Newly generated from the fixed fictional fixture, not a real learner record. Exported statements match the displayed response; no additional AI generation occurred during export." : "Sample data, not a real learner record. Saved synthetic local AI report; no additional AI content or recommendations were generated for this PDF. Production learner reports remain inactive."}</footer>
     </div>
   </section>
   </body></html>`;
@@ -137,6 +142,10 @@ export async function exportLocalAiPdf({ snapshot, selection, platform, modules 
   isCurrent?: () => boolean;
 }): Promise<void> {
   const html = buildLocalAiReportHtml(snapshot, selection);
+  return exportValidatedHtml(html, platform, modules, isCurrent);
+}
+
+async function exportValidatedHtml(html: string, platform: string, modules: ExpoPdfModules | null, isCurrent: () => boolean, dialogTitle = "Save ReadBuddy synthetic AI report"): Promise<void> {
   if (platform === "web") { openBrowserReport(html, isCurrent); return; }
   if (platform !== "ios" && platform !== "android") throw new ReportPdfError("platform");
   if (!modules) throw new ReportPdfError("dependencies");
@@ -148,10 +157,25 @@ export async function exportLocalAiPdf({ snapshot, selection, platform, modules 
     const file = await modules.printToFileAsync({ html, base64: false, width: 595, height: 842 });
     if (!/^file:\/\/\/[^\r\n]+\.pdf$/i.test(file.uri)) throw new ReportPdfError("generation");
     current();
-    await modules.shareAsync(file.uri, { mimeType: "application/pdf", UTI: "com.adobe.pdf", dialogTitle: "Save ReadBuddy synthetic AI report" });
+    await modules.shareAsync(file.uri, { mimeType: "application/pdf", UTI: "com.adobe.pdf", dialogTitle });
     // A resolved share sheet is not proof the user saved the file.
   } catch (error) {
     if (error instanceof ReportPdfError) throw error;
     throw new ReportPdfError("generation");
   }
+}
+
+export function buildGeneratedAiReportHtml(report: GeneratedReport, connection: LiveConnection, window: ReportingWindow): string {
+  if (!validGeneratedReport(report, connection, window)) throw new ReportPdfError("unavailable");
+  return renderAiReportHtml({ source: report.provider, model: report.model, generatedAt: report.generated_at, reportingStartUtc: report.evidence.reporting_period.start_at_utc, reportingEndUtc: report.evidence.reporting_period.end_at_utc, statements: report.narrative.statements.map(s => s.text) }, true);
+}
+export async function exportGeneratedAiReport({ report, connection, window, platform, isCurrent = () => true }: { report: GeneratedReport; connection: LiveConnection; window: ReportingWindow; platform: string; isCurrent?: () => boolean }) {
+  const html = buildGeneratedAiReportHtml(report, connection, window);
+  return exportValidatedHtml(html, platform, installedPdfModules(), isCurrent, "Save ReadBuddy AI report");
+}
+
+/** Revalidate the fixed catalogue; export this response, never the bundled artifact. */
+export async function exportSyntheticAiReport({ snapshot, platform, isCurrent = () => true }: { snapshot: unknown; platform: string; isCurrent?: () => boolean }) {
+  const report = selected(snapshot, { development: __DEV__, demoMode: true, enabled: true, role: "learner" });
+  return exportValidatedHtml(renderAiReportHtml(report, false, true), platform, installedPdfModules(), isCurrent);
 }

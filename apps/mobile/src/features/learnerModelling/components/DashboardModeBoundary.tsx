@@ -1,3 +1,4 @@
+import { LiveAiReport } from "./LiveAiReport";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { Component4ApiError, type ApiFailure, type LiveConnection, type ReadingSessionInput } from "../data/component4Client";
@@ -84,9 +85,10 @@ function LiveContent({ connection, role, days, pendingSession }: { connection: L
       <View style={styles.card}><Text style={styles.heading}>Reading Support History</Text>{current.dashboard.supportHistory.length ? current.dashboard.supportHistory.map((text, i) => <Text key={i}>{text}</Text>) : <Text>No reading support history for this period.</Text>}</View>
       {current.dashboard.difficultyHistory.length ? <View style={styles.card}><Text style={styles.heading}>Reading History</Text>{current.dashboard.difficultyHistory.map((text, i) => <Text key={i}>{text}</Text>)}</View> : null}
       <View style={styles.card}>{current.dashboard.limitations.map((text, i) => <Text key={i}>{text}</Text>)}<Text>{current.dashboard.disclaimer}</Text></View>
-      <Text>Reading tips and AI reports are not included in this live report.</Text>
+      <Text>Reading tips are not included in this live report.</Text>
       <Action label="Refresh Reading Report" onPress={() => setRevision(v => v + 1)} />
     </>}
+    {role === "learner" ? <LiveAiReport connection={connection} days={days} /> : null}
     {role === "learner" && pendingSession ? <View style={styles.card}><Action label="Submit Reading Session" onPress={() => void submit()} disabled={submitting} /><Text accessibilityLiveRegion="polite">{currentSubmission?.message ?? ""}</Text></View> : null}
   </ScrollView>;
 }

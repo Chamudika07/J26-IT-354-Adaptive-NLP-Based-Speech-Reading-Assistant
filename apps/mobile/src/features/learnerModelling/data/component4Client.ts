@@ -1,3 +1,4 @@
+import { validGeneratedReport, type GeneratedReport } from "./generatedReport";
 import type { PreviewRole, ChangeDirection } from "../types";
 import type { ContractName } from "./validateContract";
 import { isAwareDate, isUuid, validateContract } from "./validateContract";
@@ -74,12 +75,12 @@ export function createComponent4Client(connection: LiveConnection, transport: ty
     throw new Component4ApiError("invalid_request");
   }
   const root = base.toString().replace(/\/$/, "");
-  async function request(path: string, contract: ContractName, signal?: AbortSignal, body?: ReadingSessionInput): Promise<unknown> {
+  async function request(path: string, contract: ContractName | ((value: unknown) => boolean), signal?: AbortSignal, body?: ReadingSessionInput | true, timeoutMs = 15000): Promise<unknown> {
     const controller = new AbortController();
     const abort = () => controller.abort();
     if (signal?.aborted) throw new Component4ApiError("cancelled");
     signal?.addEventListener("abort", abort);
-    const timer = setTimeout(abort, 15000);
+    const timer = setTimeout(abort, timeoutMs);
     function bounded<T>(promise: Promise<T>): Promise<T> {
       return new Promise((resolve, reject) => {
         const stop = () => reject(new Component4ApiError(signal?.aborted ? "cancelled" : "temporarily_unavailable"));
@@ -96,7 +97,7 @@ export function createComponent4Client(connection: LiveConnection, transport: ty
         const response = await bounded(transport(root + "/learner-modelling" + path, {
           method: body ? "POST" : "GET", signal: controller.signal, redirect: "error",
           headers: { Authorization: `Bearer ${token}`, Accept: "application/json", ...(body ? { "Content-Type": "application/json" } : {}) },
-          ...(body ? { body: JSON.stringify(body) } : {}),
+          ...(body && body !== true ? { body: JSON.stringify(body) } : {}),
         }));
         if (response.status === 401 && attempt === 0 && connection.session.refreshAccessToken) {
           token = await bounded(connection.session.refreshAccessToken());
@@ -114,12 +115,12 @@ export function createComponent4Client(connection: LiveConnection, transport: ty
           const code = (value as { error?: { code?: unknown } } | null)?.error?.code;
           const failure: ApiFailure = response.status === 401 ? "authentication_required" :
             response.status === 403 ? code === "consent_required" ? "consent_required" : "forbidden" :
-            response.status === 404 ? "learner_unavailable" : response.status === 409 ? "session_conflict" :
+            response.status === 404 ? "learner_unavailable" : response.status === 409 ? code === "report_evidence_changed" ? "invalid_response" : "session_conflict" :
             response.status === 422 ? "invalid_request" : "temporarily_unavailable";
           throw new Component4ApiError(failure);
         }
         if ((!body && response.status !== 200) || (body && response.status !== 200 && response.status !== 201) ||
-            !validateContract(contract, value)) throw new Component4ApiError("invalid_response");
+            !(typeof contract === "function" ? contract(value) : validateContract(contract, value))) throw new Component4ApiError("invalid_response");
         return value;
       }
       throw new Component4ApiError("authentication_required");
@@ -142,6 +143,13 @@ export function createComponent4Client(connection: LiveConnection, transport: ty
     return result;
   }
   return {
+    async generateAiReport(w: ReportingWindow, signal?: AbortSignal): Promise<GeneratedReport> {
+      if (connection.role !== "learner") throw new Component4ApiError("forbidden");
+      const start = Date.parse(w.start_at_utc), end = Date.parse(w.end_at_utc);
+      if (!isAwareDate(w.start_at_utc) || !isAwareDate(w.end_at_utc) || end <= start || end - start > 90 * 86400000) throw new Component4ApiError("invalid_request");
+      const query = `start_at_utc=${encodeURIComponent(w.start_at_utc)}&end_at_utc=${encodeURIComponent(w.end_at_utc)}`;
+      return await request(`/learners/${connection.learnerId}/ai-report?${query}`, v => validGeneratedReport(v, connection, w), signal, true, 45000) as GeneratedReport;
+    },
     loadLearnerProgress: (w: ReportingWindow, s?: AbortSignal) => load("learner", w, s) as Promise<LearnerProjection>,
     loadGuardianSummary: (w: ReportingWindow, s?: AbortSignal) => load("guardian", w, s) as Promise<GuardianProjection>,
     loadEducatorAnalytics: (w: ReportingWindow, s?: AbortSignal) => load("educator", w, s) as Promise<EducatorProjection>,

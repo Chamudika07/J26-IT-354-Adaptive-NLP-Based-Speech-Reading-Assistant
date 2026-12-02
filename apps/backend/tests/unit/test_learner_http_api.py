@@ -345,3 +345,201 @@ def test_openapi_lists_role_specific_responses_and_bearer_security(application):
     operation = spec["paths"][f"{ROOT}/reading-sessions"]["post"]
     assert operation["security"] == [{"HTTPBearer": []}]
     assert "201" in operation["responses"]
+
+
+def _report_model(boundary, monkeypatch, mode="valid"):
+    import json
+
+    import httpx
+
+    from app.modules.learner_modelling import live_reports
+    from app.modules.learner_modelling.ollama_transport import OllamaNarrativeProvider
+
+    calls = []
+    monkeypatch.setenv("APP_ENV", "development")
+    monkeypatch.setenv("READBUDDY_LOCAL_REPORTS_ENABLED", "1")
+
+    def handler(request):
+        calls.append(request)
+        assert str(request.url) == "http://127.0.0.1:11434/api/chat"
+        evidence = json.loads(json.loads(request.content)["messages"][1]["content"])
+        assert str(boundary.learner_id) not in request.content.decode()
+        if mode == "offline":
+            raise httpx.ConnectError("PRIVATE")
+        if mode == "timeout":
+            raise httpx.ReadTimeout("PRIVATE")
+        draft = {
+            "schema_version": evidence["schema_version"],
+            "report_fingerprint": evidence["report_fingerprint"],
+            "statements": evidence["approved_statements"],
+        }
+        if mode == "invented":
+            draft["statements"][0]["text"] = "Reading ability improved by 99 percent"
+        return httpx.Response(
+            200,
+            json={
+                "model": "qwen3:4b",
+                "done": True,
+                "done_reason": "stop",
+                "message": {
+                    "role": "assistant",
+                    "content": "malformed" if mode == "malformed" else json.dumps(draft),
+                },
+            },
+        )
+
+    monkeypatch.setattr(
+        live_reports,
+        "configured_provider",
+        lambda req: OllamaNarrativeProvider(
+            request=req, enabled=True, transport=httpx.MockTransport(handler)
+        ),
+    )
+    return calls
+
+
+def test_ai_report_uses_authorized_current_evidence_and_validates_real_http_adapter(
+    boundary, monkeypatch
+):
+    allow_test_identity(boundary)
+    calls = _report_model(boundary, monkeypatch)
+    response = boundary.client.post(
+        f"{ROOT}/learners/{boundary.learner_id}/ai-report", params=PARAMS
+    )
+    assert response.status_code == 200
+    body = response.json()
+    assert body["status"] == "validated_narrative"
+    assert body["learner_id"] == str(boundary.learner_id)
+    assert body["evidence"]["included_session_count"] == 1
+    assert body["narrative"]["statements"] == body["approved_request"]["approved_statements"]
+    assert len(calls) == 1 and boundary.history.call_count == 2
+    boundary.db.commit.assert_not_called()
+    assert response.headers["cache-control"] == "no-store"
+    assert (
+        "post"
+        in boundary.client.get("/openapi.json").json()["paths"][
+            f"{ROOT}/learners/{{learner_id}}/ai-report"
+        ]
+    )
+
+
+@pytest.mark.parametrize("case", ["unauthenticated", "consent", "guardian", "other_learner"])
+def test_ai_report_denials_never_contact_model(boundary, monkeypatch, case):
+    calls = _report_model(boundary, monkeypatch)
+    if case != "unauthenticated":
+        allow_test_identity(
+            boundary,
+            role="guardian" if case == "guardian" else "learner",
+            consent=case != "consent",
+        )
+    if case == "other_learner":
+        boundary.profile.learner_user_id = uuid4()
+    response = boundary.client.post(
+        f"{ROOT}/learners/{boundary.learner_id}/ai-report", params=PARAMS
+    )
+    assert (
+        response.status_code
+        == {"unauthenticated": 401, "consent": 403, "guardian": 404, "other_learner": 404}[case]
+    )
+    assert not calls
+    boundary.history.assert_not_called()
+
+
+@pytest.mark.parametrize("mode", ["offline", "timeout", "invented", "malformed"])
+def test_ai_report_model_failures_return_no_report_or_private_details(boundary, monkeypatch, mode):
+    allow_test_identity(boundary)
+    calls = _report_model(boundary, monkeypatch, mode)
+    response = boundary.client.post(
+        f"{ROOT}/learners/{boundary.learner_id}/ai-report", params=PARAMS
+    )
+    assert response.status_code == 503 and len(calls) == 1
+    assert response.json()["error"]["code"] == "ai_report_unavailable"
+    assert "PRIVATE" not in response.text and "narrative" not in response.text
+
+
+def test_ai_report_rechecks_consent_after_model_wait(boundary, monkeypatch):
+    from app.core.exceptions import SecurityError
+
+    allow_test_identity(boundary)
+    calls = _report_model(boundary, monkeypatch)
+    checks = []
+
+    def consent(*_):
+        checks.append(True)
+        if len(checks) > 1:
+            raise SecurityError(403, "consent_required", "Consent required")
+
+    boundary.app.dependency_overrides[get_learning_support_consent_checker] = lambda: consent
+    response = boundary.client.post(
+        f"{ROOT}/learners/{boundary.learner_id}/ai-report", params=PARAMS
+    )
+    assert response.status_code == 403 and len(calls) == 1
+    assert "narrative" not in response.text
+
+
+def test_ai_report_default_configuration_is_closed_and_bad_period_rejected(boundary, monkeypatch):
+    allow_test_identity(boundary)
+    monkeypatch.delenv("READBUDDY_LOCAL_REPORTS_ENABLED", raising=False)
+    response = boundary.client.post(
+        f"{ROOT}/learners/{boundary.learner_id}/ai-report", params=PARAMS
+    )
+    assert response.status_code == 503
+    response = boundary.client.post(
+        f"{ROOT}/learners/{boundary.learner_id}/ai-report",
+        params={**PARAMS, "end_at_utc": PARAMS["start_at_utc"]},
+    )
+    assert response.status_code == 422
+
+
+def test_ai_report_rejects_evidence_changed_during_generation(boundary, monkeypatch):
+    from app.modules.learner_modelling import api_adapters
+
+    allow_test_identity(boundary)
+    _report_model(boundary, monkeypatch)
+    original = api_adapters._read_learner_progress
+    calls = []
+
+    def read(*args, **kwargs):
+        result = original(*args, **kwargs)
+        calls.append(True)
+        return (
+            result if len(calls) == 1 else result.model_copy(update={"included_session_count": 2})
+        )
+
+    monkeypatch.setattr(api_adapters, "_read_learner_progress", read)
+    response = boundary.client.post(
+        f"{ROOT}/learners/{boundary.learner_id}/ai-report", params=PARAMS
+    )
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "report_evidence_changed"
+    assert "narrative" not in response.text
+
+
+@pytest.mark.parametrize("environment,enabled", [("production", "1"), ("development", "0")])
+def test_ai_report_requires_explicit_development_enablement(
+    boundary, monkeypatch, environment, enabled
+):
+    allow_test_identity(boundary)
+    monkeypatch.setenv("APP_ENV", environment)
+    monkeypatch.setenv("READBUDDY_LOCAL_REPORTS_ENABLED", enabled)
+    response = boundary.client.post(
+        f"{ROOT}/learners/{boundary.learner_id}/ai-report", params=PARAMS
+    )
+    assert response.status_code == 503
+    assert response.json()["error"]["code"] == "ai_report_unavailable"
+
+
+def test_ai_report_rejects_remote_model_destination_before_transport(boundary, monkeypatch):
+    import httpx
+
+    allow_test_identity(boundary)
+    monkeypatch.setenv("APP_ENV", "development")
+    monkeypatch.setenv("READBUDDY_LOCAL_REPORTS_ENABLED", "1")
+    monkeypatch.setenv("OLLAMA_REPORT_BASE_URL", "https://not-approved.example")
+    transport = MagicMock()
+    monkeypatch.setattr(httpx, "AsyncHTTPTransport", transport)
+    response = boundary.client.post(
+        f"{ROOT}/learners/{boundary.learner_id}/ai-report", params=PARAMS
+    )
+    assert response.status_code == 503
+    transport.assert_not_called()
