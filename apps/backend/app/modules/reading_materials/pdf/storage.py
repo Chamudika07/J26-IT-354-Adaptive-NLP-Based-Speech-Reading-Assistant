@@ -9,21 +9,28 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
+from types import ModuleType
 from typing import BinaryIO, Protocol
 from uuid import uuid4
 
 from app.modules.reading_materials.pdf.contracts import MAX_BYTES
 
+fcntl: ModuleType | None
 try:
-    import fcntl
+    import fcntl as _fcntl
 except ImportError:
     fcntl = None
+else:
+    fcntl = _fcntl
 
+msvcrt: ModuleType | None
 if os.name == "nt":
     try:
-        import msvcrt
+        import msvcrt as _msvcrt
     except ImportError:
         msvcrt = None
+    else:
+        msvcrt = _msvcrt
 else:
     msvcrt = None
 

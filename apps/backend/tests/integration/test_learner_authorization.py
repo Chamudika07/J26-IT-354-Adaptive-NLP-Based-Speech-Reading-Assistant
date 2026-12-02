@@ -92,6 +92,7 @@ PERMISSIONS = {
         Action.READ_GUARDIAN_SUMMARY,
         Action.READ_PREFERENCES,
         Action.UPDATE_PREFERENCES,
+        Action.PERFORM_LEARNING_INTERACTION,
     },
     "educator_viewer": {Action.READ_BASIC_PROFILE, Action.READ_EDUCATIONAL_SUMMARY},
     "educator_instructor": {

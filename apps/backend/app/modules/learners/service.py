@@ -88,6 +88,7 @@ _INSTRUCTOR_WRITES = frozenset(
         LearnerAction.START_READING_ASSESSMENT,
         LearnerAction.SUBMIT_READING_ASSESSMENT,
         LearnerAction.ABANDON_READING_ASSESSMENT,
+        LearnerAction.PERFORM_LEARNING_INTERACTION,
     }
 )
 
@@ -185,7 +186,14 @@ def _authorized_profile(
         level = repo.guardian_level(db, principal.user_id, learner_id, lock=for_write)
         if level in {"viewer", "manager"} and (
             action in _GUARDIAN_VIEWER
-            or (level == "manager" and action == LearnerAction.UPDATE_PREFERENCES)
+            or (
+                level == "manager"
+                and action
+                in {
+                    LearnerAction.UPDATE_PREFERENCES,
+                    LearnerAction.PERFORM_LEARNING_INTERACTION,
+                }
+            )
         ):
             path = "guardian"
     if path is None and "educator" in principal.roles:
