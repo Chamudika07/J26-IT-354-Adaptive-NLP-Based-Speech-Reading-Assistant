@@ -2,11 +2,12 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { palette, radii, spacing } from "../theme";
 
-export function PreviewChoiceGroup<T extends string>({ label, choices, selected, onSelect }: {
+export function PreviewChoiceGroup<T extends string>({ label, choices, selected, onSelect, disabled = false }: {
   label: string;
   choices: readonly { value: T; label: string; icon?: string }[];
   selected: T | undefined;
   onSelect: (value: T) => void;
+  disabled?: boolean;
 }) {
   return (
     <View accessibilityRole="radiogroup" accessibilityLabel={label} style={styles.group}>
@@ -15,7 +16,8 @@ export function PreviewChoiceGroup<T extends string>({ label, choices, selected,
         {choices.map((choice) => (
           <Pressable key={choice.value} accessibilityRole="radio"
             accessibilityLabel={`${label}: ${choice.label}`}
-            accessibilityState={{ checked: selected === choice.value }}
+            accessibilityState={{ checked: selected === choice.value, disabled }}
+            disabled={disabled}
             onPress={() => onSelect(choice.value)}
             style={({ pressed }) => [styles.choice, selected === choice.value && styles.selected, pressed && styles.pressed]}>
             {choice.icon ? <Text accessible={false} style={[styles.choiceIcon, selected === choice.value && styles.selectedLabel]}>{choice.icon}</Text> : null}
