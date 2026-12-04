@@ -18,7 +18,7 @@ generated client, and Expo mobile integration
 
 | Capability | Status | Evidence and boundary |
 | --- | --- | --- |
-| Reading-session validation, metric calculation, idempotency, authorization, and consent hook | Implemented internally | `ReadingSessionIngest` and `ingest_reading_session`; no Component 4 HTTP route is registered. |
+| Reading-session validation, metric calculation, idempotency, authorization, and consent hook | Registered; live consent fails closed | `ReadingSessionIngest` and `ingest_reading_session` back `POST /api/v1/learner-modelling/reading-sessions`. |
 | Learner-scoped bounded history | Implemented internally | Repository query enforces learner ID, half-open UTC window, stable ordering, and complete-result overflow failure. |
 | Longitudinal analytics | Implemented | Pure, learner-free calculations partition by task type, difficulty tier, and observed support mode. |
 | Learner, guardian, and educator projections | Implemented internally | Fixed, role-specific disclosure allowlists; experimental engagement is excluded. |
@@ -330,16 +330,17 @@ real authorization/consent evaluation, database concurrency or production readin
 
 The intended minimal path is:
 
-1. Speech supplies authoritative measured counts, with an agreed word-alignment and
-   hesitation definition. Adaptive Reading owns the actual session lifecycle and
+1. Component 3 (Speech) is the intended source of finalized reading measurements.
+   Word-alignment and hesitation definitions still need agreement. Adaptive Reading
+   owns the actual session lifecycle and
    observed task/difficulty/support context. **This ownership split is a proposal for
    teammate approval, not an implemented event contract.**
 2. One agreed session producer joins those measurements and context for the same
    learner and logical session. It builds the existing `ReadingSessionIngest`.
-3. A future approved authenticated HTTP boundary, or an approved in-process service
-   caller using the shared transaction, invokes `service.ingest_reading_session`.
-   No event bus, queue consumer, Speech-to-Component-4 translator or production
-   ingestion route currently implements steps 1â€“3. Do not create a second backend.
+3. The existing authenticated `POST /api/v1/learner-modelling/reading-sessions`
+   route invokes `service.ingest_reading_session` in the shared backend. The
+   consent dependency currently denies live submissions. The Component 3 producer
+   and any measurement mapper are still unverified.
 4. The existing service protects the Auth session, calls Learners authorization for
    `PERFORM_LEARNING_INTERACTION`, evaluates `learning_support` consent, computes its
    own digest/metrics, verifies the protected session and resolves exact retries.
@@ -357,6 +358,24 @@ output in this checkout. Exact real measurements therefore **cannot arrive yet**
 Component 4 has a receiving contract, not a verified upstream integration.
 
 ### Minimum producer delivery (existing schema, no new wire fields)
+
+The [API contract](component-4-backend-api-contracts.md#component-3-finalized-session-handoff)
+defines the current wire fields, calculations, and receipts. The
+[fictional acceptance fixture](../apps/backend/tests/fixtures/component4/finalized_session_v1.json)
+is a receiving-side example for Component 3 to reuse in tests.
+
+**OPEN CONTRACT DECISIONS** for Component 3 and the session owner:
+
+- Define tokenization, alignment, repetitions, omissions, and how recognition
+  uncertainty affects attempted, correct, and target counts.
+- Define start/end clocks, active versus elapsed time, and whether background,
+  pause, or playback intervals contribute. Agree how interrupted or offline work
+  is finalized and how unavailable required measurements are handled.
+- Assign ownership and definitions for hesitation, pause duration/count, and
+  replay count. Capture the observed task, difficulty, and support context.
+- Confirm learner/document references, authenticated submitter identity, stable
+  session UUID ownership, and how to correct a finalized measurement without
+  double-counting. The existing retry API handles exact retries only.
 
 | Fields | Required delivery and semantics | Proposed accountable owner |
 | --- | --- | --- |

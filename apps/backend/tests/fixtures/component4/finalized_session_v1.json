@@ -1,0 +1,16 @@
+{
+  "learner_id": "11111111-1111-4111-8111-111111111111",
+  "client_session_id": "22222222-2222-4222-8222-222222222222",
+  "session_start_time": "2026-01-05T08:00:00Z",
+  "session_end_time": "2026-01-05T08:05:00Z",
+  "task_type": "independent_reading",
+  "difficulty_tier": "intermediate",
+  "support_mode": "adaptive",
+  "completion_status": "completed",
+  "words_attempted": 100,
+  "words_correct": 90,
+  "target_word_count": 120,
+  "active_duration_ms": 240000,
+  "total_duration_ms": 300000,
+  "replay_count": 0
+}

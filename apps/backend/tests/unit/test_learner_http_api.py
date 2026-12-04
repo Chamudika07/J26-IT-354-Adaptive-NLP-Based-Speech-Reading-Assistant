@@ -4,6 +4,8 @@ No database fixtures, network providers or production consent decisions are used
 """
 
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 from uuid import uuid4
@@ -24,9 +26,11 @@ from app.modules.learner_modelling.historical import (
     HistoricalSessionRecord,
 )
 from app.modules.learner_modelling.router import get_learning_support_consent_checker
+from app.modules.learner_modelling.schemas import ReadingSessionIngest
 from app.modules.learners import repository as learner_repository
 
 ROOT = "/api/v1/learner-modelling"
+FINALIZED_SESSION = Path(__file__).parents[1] / "fixtures/component4/finalized_session_v1.json"
 NOW = datetime(2026, 1, 5, tzinfo=UTC)
 PARAMS = {"start_at_utc": "2026-01-01T00:00:00Z", "end_at_utc": "2026-02-01T00:00:00Z"}
 PATHS = [
@@ -112,16 +116,9 @@ def allow_test_identity(boundary, role="learner", *, consent=True):
 
 
 def payload(boundary):
-    return {
-        "learner_id": str(boundary.learner_id),
-        "client_session_id": str(uuid4()),
-        "session_start_time": "2026-01-05T00:00:00Z",
-        "session_end_time": "2026-01-05T00:02:00Z",
-        "words_attempted": 100,
-        "words_correct": 90,
-        "target_word_count": 100,
-        "active_duration_ms": 60000,
-        "total_duration_ms": 70000,
+    session = ReadingSessionIngest.model_validate_json(FINALIZED_SESSION.read_bytes())
+    return session.model_dump(mode="json", exclude_unset=True) | {
+        "learner_id": str(boundary.learner_id)
     }
 
 
@@ -237,13 +234,12 @@ def test_history_errors_are_sanitized(boundary, error):
     assert "private" not in response.text
 
 
-def prepare_ingestion(boundary, monkeypatch):
-    allow_test_identity(boundary)
+def prepare_ingestion(boundary, monkeypatch, *, consent=True):
+    allow_test_identity(boundary, consent=consent)
     monkeypatch.setattr(service, "protect_principal_for_write", lambda _db, p: p)
     monkeypatch.setattr(service, "assert_protected_session_live", lambda *_: None)
-    monkeypatch.setattr(
-        repository, "insert_reading_session", lambda _db, row: setattr(row, "id", uuid4())
-    )
+    boundary.insert_session = MagicMock(side_effect=lambda _db, row: setattr(row, "id", uuid4()))
+    monkeypatch.setattr(repository, "insert_reading_session", boundary.insert_session)
     lookup = MagicMock(return_value=None)
     monkeypatch.setattr(repository, "get_session_by_client_id", lookup)
     return lookup
@@ -257,48 +253,68 @@ def test_ingest_and_exact_retry_return_minimal_receipts(boundary, monkeypatch):
     assert set(response.json()) == {"id", "client_session_id", "created"}
     assert response.json()["created"] is True
     boundary.db.commit.assert_called_once()
-    # Reuse the existing service's canonical identity check, not a mocked HTTP response.
-    from app.modules.learner_modelling.schemas import (
-        ReadingSessionIngest,
-        compute_canonical_session_digest,
-    )
-
-    lookup.return_value = SimpleNamespace(
-        id=response.json()["id"],
-        client_session_id=data["client_session_id"],
-        request_digest=compute_canonical_session_digest(ReadingSessionIngest.model_validate(data)),
-    )
+    row = boundary.insert_session.call_args.args[1]
+    assert response.json()["id"] == str(row.id)
+    assert response.json()["client_session_id"] == data["client_session_id"]
+    assert row.calculated_accuracy == Decimal("0.9000")
+    assert row.calculated_wpm == Decimal("25.00")
+    assert row.hesitation_count is None
+    assert row.calculated_hesitation_rate is None
+    assert row.pause_count is None
+    assert row.total_pause_duration_ms is None
+    assert row.replay_count == 0
+    lookup.return_value = row
     retry = boundary.client.post(f"{ROOT}/reading-sessions", json=data)
     assert retry.status_code == 200
     assert retry.json() == response.json() | {"created": False}
-    lookup.return_value.request_digest = "b" * 64
-    conflict = boundary.client.post(f"{ROOT}/reading-sessions", json=data)
+    conflict = boundary.client.post(f"{ROOT}/reading-sessions", json=data | {"words_correct": 89})
     assert conflict.status_code == 409
+    assert conflict.json()["error"]["code"] == "digest_conflict"
+    boundary.insert_session.assert_called_once()
     assert boundary.db.commit.call_count == 2
 
 
 def test_ingestion_requires_consent_and_does_not_commit(boundary, monkeypatch):
-    prepare_ingestion(boundary, monkeypatch)
-    boundary.app.dependency_overrides.pop(get_learning_support_consent_checker)
+    lookup = prepare_ingestion(boundary, monkeypatch, consent=False)
     response = boundary.client.post(f"{ROOT}/reading-sessions", json=payload(boundary))
     assert response.status_code == 403
+    assert response.json()["error"]["code"] == "consent_required"
+    lookup.assert_not_called()
+    boundary.insert_session.assert_not_called()
     boundary.db.commit.assert_not_called()
 
 
-def test_invalid_ingestion_is_rejected_without_write(boundary):
-    allow_test_identity(boundary)
-    data = payload(boundary) | {"words_correct": 101, "consent": True}
+def test_ingestion_preserves_measured_zero_hesitations(boundary, monkeypatch):
+    prepare_ingestion(boundary, monkeypatch)
+    data = payload(boundary) | {"hesitation_count": 0}
+    response = boundary.client.post(f"{ROOT}/reading-sessions", json=data)
+    assert response.status_code == 201
+    row = boundary.insert_session.call_args.args[1]
+    assert row.hesitation_count == 0
+    assert row.calculated_hesitation_rate == Decimal("0.0000")
+
+
+@pytest.mark.parametrize(
+    "changes", [{"words_correct": 101}, {"active_duration_ms": 300_001}, {"consent": True}]
+)
+def test_invalid_ingestion_is_rejected_without_write(boundary, monkeypatch, changes):
+    lookup = prepare_ingestion(boundary, monkeypatch)
+    data = payload(boundary) | changes
     response = boundary.client.post(f"{ROOT}/reading-sessions", json=data)
     assert response.status_code == 422
+    lookup.assert_not_called()
+    boundary.insert_session.assert_not_called()
     boundary.db.commit.assert_not_called()
     boundary.db.add.assert_not_called()
 
 
 def test_ingestion_denies_unrelated_learner_before_write(boundary, monkeypatch):
-    prepare_ingestion(boundary, monkeypatch)
+    lookup = prepare_ingestion(boundary, monkeypatch)
     boundary.profile.learner_user_id = uuid4()
     response = boundary.client.post(f"{ROOT}/reading-sessions", json=payload(boundary))
     assert response.status_code == 404
+    lookup.assert_not_called()
+    boundary.insert_session.assert_not_called()
     boundary.db.commit.assert_not_called()
     boundary.db.add.assert_not_called()
 
