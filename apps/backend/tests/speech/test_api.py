@@ -1,6 +1,6 @@
 from collections.abc import Iterator
 from datetime import UTC, datetime
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from fastapi import FastAPI
@@ -22,6 +22,7 @@ from app.modules.speech.schemas import (
     ReadingSessionIngestPayload,
     SpeechAttemptMetrics,
     SpeechAttemptResponse,
+    SpeechSessionCompleteRequest,
     SpeechSessionCompleteResponse,
     SpeechSessionStartResponse,
     SpeechSessionSummary,
@@ -209,15 +210,63 @@ def test_attempt_endpoint_accepts_multipart_audio_upload(
     assert provider.audio.content_type == "audio/webm"
 
 
+def test_attempt_endpoint_parses_multipart_numeric_telemetry(
+    api_client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    learner_id, session_id = uuid4(), uuid4()
+    monkeypatch.setattr(speech_router.service, "authorize_attempt", lambda *args: None)
+    monkeypatch.setattr(speech_router.service, "authorize_segment", lambda *args: None)
+    monkeypatch.setattr(speech_router, "build_asr_provider", lambda settings: FakeProvider())
+    response_model = SpeechAttemptResponse(
+        session_id=session_id,
+        attempt_number=1,
+        transcript="hello there",
+        provider_name="test_provider",
+        words=[],
+        metrics=SpeechAttemptMetrics(
+            words_attempted=2,
+            words_correct=2,
+            target_word_count=2,
+            accuracy_score=1.0,
+            wer_score=0.0,
+            wcpm=0.0,
+            hesitation_count=0,
+            pause_count=0,
+            total_pause_duration_ms=0,
+        ),
+        scaffolding_actions=[],
+        next_scaffolding_action=None,
+        next_speech_rate=1.0,
+        encouraging_message="Great reading!",
+    )
+    monkeypatch.setattr(speech_router.service, "record_attempt", lambda *args: response_model)
+
+    response = api_client.post(
+        f"/api/v1/speech/learners/{learner_id}/sessions/{session_id}/attempts",
+        data={"segment_text": "hello there", "replay_count": "2", "duration_ms": "1200"},
+        files={"audio": ("reading.webm", b"webm-audio", "audio/webm")},
+    )
+
+    assert response.status_code == 200
+
+
 def test_difficult_word_list_and_practice_endpoints(
     api_client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     learner_id, word_id = uuid4(), uuid4()
-    monkeypatch.setattr(
-        speech_router.service,
-        "list_difficult_words",
-        lambda *args: DifficultWordListResponse(items=[]),
-    )
+    list_scopes: list[bool] = []
+
+    def list_difficult_words(
+        _db: object,
+        _principal: object,
+        _learner_id: UUID,
+        *,
+        all_sessions: bool = False,
+    ) -> DifficultWordListResponse:
+        list_scopes.append(all_sessions)
+        return DifficultWordListResponse(items=[])
+
+    monkeypatch.setattr(speech_router.service, "list_difficult_words", list_difficult_words)
     monkeypatch.setattr(
         speech_router.service,
         "practice_difficult_word",
@@ -233,6 +282,9 @@ def test_difficult_word_list_and_practice_endpoints(
     )
 
     words = api_client.get(f"/api/v1/speech/learners/{learner_id}/difficult-words")
+    all_words = api_client.get(
+        f"/api/v1/speech/learners/{learner_id}/difficult-words?all_sessions=true"
+    )
     practice = api_client.post(
         f"/api/v1/speech/learners/{learner_id}/difficult-words/{word_id}/practice",
         json={"transcript": "reading"},
@@ -244,6 +296,8 @@ def test_difficult_word_list_and_practice_endpoints(
 
     assert words.status_code == 200
     assert words.json() == {"items": []}
+    assert all_words.status_code == 200
+    assert list_scopes == [False, True]
     assert practice.status_code == 200
     assert practice.json()["is_mastered"] is True
     assert invalid.status_code == 422
@@ -295,20 +349,27 @@ def test_complete_endpoint_returns_component_four_ingest_payload(
         replay_count=0,
         total_duration_ms=2_000,
     )
-    monkeypatch.setattr(
-        speech_router.service,
-        "complete_session",
-        lambda *args: SpeechSessionCompleteResponse(
-            session=summary, reading_session_ingest_payload=ingest
-        ),
-    )
+    received_payload: list[SpeechSessionCompleteRequest] = []
+
+    def complete_session(
+        _db: object,
+        _principal: object,
+        _learner_id: UUID,
+        _session_id: UUID,
+        payload: SpeechSessionCompleteRequest,
+    ) -> SpeechSessionCompleteResponse:
+        received_payload.append(payload)
+        return SpeechSessionCompleteResponse(session=summary, reading_session_ingest_payload=ingest)
+
+    monkeypatch.setattr(speech_router.service, "complete_session", complete_session)
 
     response = api_client.post(
         f"/api/v1/speech/learners/{learner_id}/sessions/{session_id}/complete",
-        json={"total_duration_ms": 2_000},
+        json={"total_duration_ms": 2_000, "replay_count": 3},
     )
 
     assert response.status_code == 200
+    assert received_payload[0].replay_count == 3
     assert response.json()["reading_session_ingest_payload"]["schema_version"] == "1"
     assert response.json()["session"]["status"] == "completed"
 

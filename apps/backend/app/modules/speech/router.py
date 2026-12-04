@@ -3,7 +3,7 @@
 import json
 from uuid import UUID
 
-from fastapi import APIRouter, Request, Response
+from fastapi import APIRouter, Query, Request, Response
 from pydantic import ValidationError
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import UploadFile
@@ -300,9 +300,15 @@ def difficult_words(
     principal: Authenticated,
     db: Database,
     response: Response,
+    all_sessions: bool = Query(default=False),
 ) -> DifficultWordListResponse:
     _private(response)
-    return service.list_difficult_words(db, principal, learner_id)
+    return service.list_difficult_words(
+        db,
+        principal,
+        learner_id,
+        all_sessions=all_sessions,
+    )
 
 
 @router.post(

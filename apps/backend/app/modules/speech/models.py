@@ -202,11 +202,24 @@ class LearnerDifficultWord(UUIDPrimaryKeyMixin, TimestampMixin, VersionMixin, Ba
             "updated_at",
             postgresql_where=text("NOT is_mastered"),
         ),
+        Index(
+            "ix_learner_difficult_words_session",
+            "learner_id",
+            "last_error_session_id",
+        ),
     )
 
     learner_id: Mapped[UUID] = mapped_column(
         ForeignKey("learner_profiles.id", ondelete="RESTRICT"),
         nullable=False,
+    )
+    last_error_session_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey(
+            "oral_reading_sessions.id",
+            ondelete="SET NULL",
+            name="fk_difficult_word_last_error_session",
+        ),
+        nullable=True,
     )
     word_text: Mapped[str] = mapped_column(String(100), nullable=False)
     normalized_word: Mapped[str] = mapped_column(String(100), nullable=False)

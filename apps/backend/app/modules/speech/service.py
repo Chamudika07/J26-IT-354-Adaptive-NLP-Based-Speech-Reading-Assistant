@@ -54,6 +54,7 @@ from app.modules.speech.schemas import (
 )
 
 _INTERACTION = LearnerAction.PERFORM_LEARNING_INTERACTION
+_SINGLE_LETTER_FUNCTION_WORDS = frozenset({"a", "i"})
 
 
 def not_found() -> SecurityError:
@@ -189,6 +190,7 @@ def _attempt_metrics(summary: AlignmentSummary) -> SpeechAttemptMetrics:
 def _update_difficult_words(
     db: Session,
     learner_id: UUID,
+    session_id: UUID,
     aligned_words: tuple[AlignedWord, ...],
     replay_count: int,
     now: datetime,
@@ -205,6 +207,8 @@ def _update_difficult_words(
             continue
         normalized = normalize_word(word_text)
         if not normalized or len(normalized) > 100:
+            continue
+        if normalized in _SINGLE_LETTER_FUNCTION_WORDS and word.tag != "repeated":
             continue
         row = tracked.get(normalized)
         if row is None:
@@ -224,6 +228,7 @@ def _update_difficult_words(
             )
             db.add(row)
         tracked[normalized] = row
+        row.last_error_session_id = session_id
         if word.tag in {"skipped", "repeated", "mispronounced"}:
             row.error_count += 1
             row.last_error_type = word.tag
@@ -286,7 +291,14 @@ def record_attempt(
             updated_at=now,
         )
         repo.insert_attempt(db, attempt)
-        _update_difficult_words(db, learner_id, summary.aligned_words, payload.replay_count, now)
+        _update_difficult_words(
+            db,
+            learner_id,
+            session_id,
+            summary.aligned_words,
+            payload.replay_count,
+            now,
+        )
         row.words_attempted += summary.words_attempted
         row.words_correct += summary.words_correct
         row.hesitation_count += summary.hesitation_count
@@ -324,10 +336,28 @@ def record_attempt(
 
 
 def list_difficult_words(
-    db: Session, principal: Principal, learner_id: UUID
+    db: Session,
+    principal: Principal,
+    learner_id: UUID,
+    *,
+    all_sessions: bool = False,
 ) -> DifficultWordListResponse:
     authorize_learner_action(db, principal, learner_id, _INTERACTION)
-    rows = repo.difficult_words(db, learner_id)
+    if all_sessions:
+        rows = repo.difficult_words(db, learner_id)
+    else:
+        session_id = repo.latest_session_id(db, learner_id)
+        rows = (
+            repo.difficult_words(db, learner_id, session_id=session_id)
+            if session_id is not None
+            else []
+        )
+    rows = [
+        row
+        for row in rows
+        if row.normalized_word not in _SINGLE_LETTER_FUNCTION_WORDS
+        or row.last_error_type == "repeated"
+    ]
     return DifficultWordListResponse(
         items=[DifficultWordResponse.model_validate(row) for row in rows]
     )

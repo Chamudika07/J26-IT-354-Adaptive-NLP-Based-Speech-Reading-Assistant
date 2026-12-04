@@ -57,6 +57,15 @@ def next_attempt_number(db: Session, session_id: UUID) -> int:
     ) + 1
 
 
+def latest_session_id(db: Session, learner_id: UUID) -> UUID | None:
+    return db.scalar(
+        select(OralReadingSession.id)
+        .where(OralReadingSession.learner_id == learner_id)
+        .order_by(OralReadingSession.created_at.desc(), OralReadingSession.id.desc())
+        .limit(1)
+    )
+
+
 def insert_session(db: Session, row: OralReadingSession) -> None:
     db.add(row)
     db.flush()
@@ -94,14 +103,22 @@ def difficult_word_by_normalized(
     )
 
 
-def difficult_words(db: Session, learner_id: UUID) -> list[LearnerDifficultWord]:
+def difficult_words(
+    db: Session,
+    learner_id: UUID,
+    *,
+    session_id: UUID | None = None,
+) -> list[LearnerDifficultWord]:
+    filters = [
+        LearnerDifficultWord.learner_id == learner_id,
+        LearnerDifficultWord.is_mastered.is_(False),
+    ]
+    if session_id is not None:
+        filters.append(LearnerDifficultWord.last_error_session_id == session_id)
     return list(
         db.scalars(
             select(LearnerDifficultWord)
-            .where(
-                LearnerDifficultWord.learner_id == learner_id,
-                LearnerDifficultWord.is_mastered.is_(False),
-            )
+            .where(*filters)
             .order_by(
                 LearnerDifficultWord.error_count.desc(),
                 LearnerDifficultWord.updated_at.desc(),

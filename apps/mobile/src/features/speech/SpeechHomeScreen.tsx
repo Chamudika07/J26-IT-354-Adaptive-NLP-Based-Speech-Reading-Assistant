@@ -150,6 +150,7 @@ export default function SpeechHomeScreen() {
     ReturnType<typeof speechApi.complete>
   > | null>(null);
   const [difficultWords, setDifficultWords] = useState<DifficultWord[]>([]);
+  const [showAllDifficultWords, setShowAllDifficultWords] = useState(false);
   const [practiceText, setPracticeText] = useState("");
   const [feedback, setFeedback] = useState("");
   const [error, setError] = useState("");
@@ -220,6 +221,27 @@ export default function SpeechHomeScreen() {
       mediaStreamRef.current?.getTracks().forEach((track) => track.stop());
     };
   }, [loadLearners]);
+
+  useEffect(() => {
+    let active = true;
+    if (!isSignedIn || !learnerId) {
+      setDifficultWords([]);
+      return () => {
+        active = false;
+      };
+    }
+    void speechApi
+      .difficultWords(learnerId, showAllDifficultWords)
+      .then((result) => {
+        if (active) setDifficultWords(result.items);
+      })
+      .catch((cause: unknown) => {
+        if (active) setError(messageFrom(cause));
+      });
+    return () => {
+      active = false;
+    };
+  }, [isSignedIn, learnerId, sessionId, showAllDifficultWords]);
 
   useEffect(() => {
     if (Platform.OS === "web" && typeof window !== "undefined") {
@@ -359,6 +381,7 @@ export default function SpeechHomeScreen() {
     setCaptured(null);
     setLastAttempt(null);
     setDifficultWords([]);
+    setShowAllDifficultWords(false);
     setError(logoutMessage);
   };
 
@@ -375,6 +398,7 @@ export default function SpeechHomeScreen() {
         condition === "fixed_speed" ? 1 : speechRate,
       );
       setSessionId(session.id);
+      setShowAllDifficultWords(false);
       setCompleted(null);
       setLastAttempt(null);
       setCaptured(null);
@@ -610,6 +634,8 @@ export default function SpeechHomeScreen() {
       if (replayAction?.target_word) {
         speakWord(replayAction.target_word, { countReplay: false });
       }
+      const difficult = await speechApi.difficultWords(learnerId, showAllDifficultWords);
+      setDifficultWords(difficult.items);
     } catch (cause) {
       setError(messageFrom(cause));
     } finally {
@@ -629,7 +655,7 @@ export default function SpeechHomeScreen() {
         Math.max(0, replayCountRef.current - submittedReplayCountRef.current),
       );
       setCompleted(result);
-      const words = await speechApi.difficultWords(learnerId);
+      const words = await speechApi.difficultWords(learnerId, showAllDifficultWords);
       setDifficultWords(words.items);
     } catch (cause) {
       setError(messageFrom(cause));
@@ -1021,8 +1047,19 @@ export default function SpeechHomeScreen() {
           <View style={styles.sideCard}>
             <Text style={styles.sectionTitle}>Word practice</Text>
             <Text style={styles.bodyText}>
-              Words that need another try will appear here after a session.
+              {showAllDifficultWords
+                ? "Unmastered words from all of this learner’s reading sessions."
+                : "Unmastered words from the most recent reading session."}
             </Text>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => setShowAllDifficultWords((current) => !current)}
+              style={styles.linkButton}
+            >
+              <Text style={styles.linkText}>
+                {showAllDifficultWords ? "Show most recent session" : "Show all sessions"}
+              </Text>
+            </Pressable>
             {difficultWords.length === 0 ? (
               <Text style={styles.helperText}>No practice words to show right now.</Text>
             ) : (

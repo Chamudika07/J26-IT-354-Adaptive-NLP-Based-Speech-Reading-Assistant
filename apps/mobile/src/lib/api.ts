@@ -210,8 +210,9 @@ export const speechApi = {
     );
   },
 
-  difficultWords(learnerId: string): Promise<{ items: DifficultWord[] }> {
-    return request(`/speech/learners/${learnerId}/difficult-words`);
+  difficultWords(learnerId: string, allSessions = false): Promise<{ items: DifficultWord[] }> {
+    const query = allSessions ? "?all_sessions=true" : "";
+    return request(`/speech/learners/${learnerId}/difficult-words${query}`);
   },
 
   practiceWord(learnerId: string, wordId: string, transcript: string) {
