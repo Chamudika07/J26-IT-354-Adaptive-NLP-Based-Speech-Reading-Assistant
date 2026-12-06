@@ -724,11 +724,12 @@ def _evaluate_difficulty(
         if tier_idx < len(_DIFFICULTY_ORDER) - 1 and (good_wpm or low_hes):
             # One tier step up — final tier is computed in recommend_adaptation
             reason_codes.append("high_accuracy_with_fluency_evidence")
+            corroborating_signal = "reading pace" if good_wpm else "low hesitation frequency"
             explanations.append(
                 f"Recent sessions show consistent reading accuracy ({acc:.0%}) above the "
                 f"configured progression threshold "
                 f"({thresholds.accuracy_increase_difficulty_above:.0%}), "
-                f"and reading pace supports trying the next difficulty level."
+                f"and {corroborating_signal} supports trying the next difficulty level."
             )
             evidence.extend(
                 [

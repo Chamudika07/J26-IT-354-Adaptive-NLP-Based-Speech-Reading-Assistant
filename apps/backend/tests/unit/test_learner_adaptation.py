@@ -160,19 +160,33 @@ class TestMissingMetrics:
         assert dec.action == "maintain"
         assert dec.safe_to_apply_automatically is False
 
-    def test_missing_wpm_with_strong_accuracy_can_still_increase_difficulty(
-        self, default_thresholds: AdaptationThresholds
+    @pytest.mark.parametrize("wpm", [None, 89.0, 90.0], ids=["missing", "below", "at-threshold"])
+    def test_qualifying_hesitation_explains_increase_when_wpm_does_not_qualify(
+        self, default_thresholds: AdaptationThresholds, wpm: float | None
     ) -> None:
-        """Strong accuracy without WPM data should still allow difficulty increase
-        (wpm=None is not blocking).
-        """
         inp = _make_input(
             mean_accuracy=0.96,
-            mean_wpm=None,
+            mean_wpm=wpm,
             mean_hesitation_rate_per_word=0.02,
         )
         dec = recommend_adaptation(inp, default_thresholds)
         assert dec.action == "increase_difficulty"
+        assert dec.recommended_difficulty_tier == "advanced"
+        assert dec.reason_codes == ("high_accuracy_with_fluency_evidence",)
+        assert dec.rule_id == "INCREASE_DIFFICULTY_HIGH_ACC"
+        assert dec.rule_set_version == default_thresholds.version_label
+        assert dec.is_advisory is True
+        assert dec.safe_to_apply_automatically is False
+        evidence = {item.metric_name: item for item in dec.evidence}
+        assert evidence["mean_accuracy"].contributed is True
+        assert evidence["mean_wpm"].contributed is False
+        assert evidence["mean_wpm"].measured_value == wpm
+        assert evidence["mean_hesitation_rate_per_word"].contributed is True
+        assert dec.explanations == (
+            "Recent sessions show consistent reading accuracy (96%) above the configured "
+            "progression threshold (92%), and low hesitation frequency supports trying "
+            "the next difficulty level.",
+        )
 
     def test_missing_hesitation_does_not_block_increase_difficulty(
         self, default_thresholds: AdaptationThresholds
@@ -184,6 +198,14 @@ class TestMissingMetrics:
         )
         dec = recommend_adaptation(inp, default_thresholds)
         assert dec.action == "increase_difficulty"
+        assert dec.explanations == (
+            "Recent sessions show consistent reading accuracy (96%) above the configured "
+            "progression threshold (92%), and reading pace supports trying the next difficulty "
+            "level.",
+        )
+        evidence = {item.metric_name: item for item in dec.evidence}
+        assert evidence["mean_wpm"].contributed is True
+        assert evidence["mean_hesitation_rate_per_word"].contributed is False
 
     def test_missing_hesitation_alone_with_low_acc_no_wpm_maintains(
         self, default_thresholds: AdaptationThresholds
@@ -257,6 +279,10 @@ class TestIncreaseDifficulty:
         assert dec.recommended_difficulty_tier == "advanced"
         assert dec.safe_to_apply_automatically is False
         assert dec.is_advisory is True
+        assert "reading pace supports" in dec.explanations[0]
+        evidence = {item.metric_name: item for item in dec.evidence}
+        assert evidence["mean_wpm"].contributed is True
+        assert evidence["mean_hesitation_rate_per_word"].contributed is True
 
     def test_increase_is_exactly_one_tier(self, default_thresholds: AdaptationThresholds) -> None:
         inp = _make_input(
