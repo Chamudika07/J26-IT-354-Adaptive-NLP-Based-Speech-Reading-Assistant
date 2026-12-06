@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from "@testing-library/react-native";
+import { act, fireEvent, render, screen, within } from "@testing-library/react-native";
 import * as fs from "expo-file-system/legacy";
 import * as sharing from "expo-sharing";
 import { ScrollView } from "react-native";
@@ -150,6 +150,11 @@ it("replays actual backend prefixes through analytics, history, suggestions and 
   fireEvent.press(screen.getByRole("tab", { name: "Home learner view" }));
   expect(screen.getByText(/0 eligible completed sessions/)).toBeTruthy();
   expect(screen.getByText("Recommendation unavailable")).toBeTruthy();
+  const suggestion = within(screen.getByTestId("connected-suggestion"));
+  expect(suggestion.getByRole("header", { name: "Current reading support" })).toBeTruthy();
+  expect(suggestion.getByText(`Reading context: ${replay[0]!.context.tier} / ${replay[0]!.context.mode}`)).toBeTruthy();
+  expect(suggestion.getByText("Support settings are unavailable in this preview.")).toBeTruthy();
+  expect(suggestion.queryByText("Settings recorded for this sample tip.")).toBeNull();
   if (replay.length > 1) {
     fireEvent.press(screen.getByRole("button", { name: "Add Next Sample" }));
     expect(screen.getByText(/1 eligible completed sessions/)).toBeTruthy();

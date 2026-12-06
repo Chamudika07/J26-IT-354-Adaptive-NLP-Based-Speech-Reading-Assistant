@@ -41,10 +41,11 @@ export function ConnectedLearnerJourney({ artifact: a, destination, onNavigate, 
         return { label: item.label, value: value === null ? "Unavailable" : `${format(value)}${item.unit}`, evidence: supplied?.evidence_state, explanation: supplied?.explanation };
       })}
       reasons={[...a.recommendationExplanation, ...(a.recommendation?.reasons ?? [])]}
-      periodLabel={`${a.reportingStartUtc.slice(0, 10)} to ${a.reportingEndUtc.slice(0, 10)}`} evidenceState={a.recommendation?.evidence_state} current={a.recommendation?.current ?? undefined}
+      periodLabel={`${a.reportingStartUtc.slice(0, 10)} to ${a.reportingEndUtc.slice(0, 10)}`} evidenceState={a.recommendation?.evidence_state} configuredSupport={a.recommendation?.current ?? undefined}
       limitations={[...(a.recommendation?.limitations ?? []), ...(a.recommendation ? [a.recommendation.disclaimer] : []), a.disclaimer]}
       unavailableReason={!a.recommendation ? "There are not enough comparable reading results to recommend a change yet." : undefined}
-      nextSteps={[...(a.recommendation?.proposed ?? []), a.recommendation?.manual_control_prevents_adjustment ? "Manual control keeps support unchanged." : "Review this tip with a parent or teacher. No settings are changed."]}
+      suggestedChanges={a.recommendation?.proposed}
+      nextSteps={[a.recommendation?.manual_control_prevents_adjustment ? "Manual control keeps support unchanged." : "Review this tip with a parent or teacher. No settings are changed."]}
       onReport={() => onNavigate?.("report")} />;
   }
   if (destination === "profile") return <LearnerProfileView demoMode sessions={a.includedSessionCount} accuracy={latest.accuracy === null ? "Unavailable" : `${format(latest.accuracy)}%`} speed={latest.speed === null ? "Unavailable" : `${format(latest.speed)} WPM`}

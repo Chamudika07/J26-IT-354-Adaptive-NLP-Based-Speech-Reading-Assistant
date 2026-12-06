@@ -54,11 +54,17 @@ export function ConnectedSessionGate({ destination, children, onNavigate, report
         <Text accessibilityRole="header" style={reportStyles.heading}>Your next step</Text>
         <Text style={reportStyles.period}>ADVISORY ONLY</Text>
 
-        <Text style={reportStyles.body}>Current sample support: {artifact.recommendation?.current ?? artifact.context.tier + " / " + artifact.context.mode}</Text>
+        <Text style={reportStyles.body}>Reading context: {artifact.context.tier} / {artifact.context.mode}</Text>
+        <Text accessibilityRole="header" style={reportStyles.heading}>Current reading support</Text>
+        {artifact.recommendation?.current ? <>
+          <Text style={reportStyles.body}>{artifact.recommendation.current}</Text>
+          <Text style={reportStyles.body}>Settings recorded for this sample tip.</Text>
+        </> : <Text style={reportStyles.body}>Support settings are unavailable in this preview.</Text>}
         <Text style={reportStyles.heading}>{artifact.recommendation?.action ?? "Recommendation unavailable"}</Text>
         {artifact.recommendation ? <>
           <Text style={reportStyles.body}>{artifact.recommendation.manual_control_prevents_adjustment ? "Manual control keeps your support unchanged." : "This idea uses the selected reading results. Open Why This Tip? to see the evidence."}</Text>
-          <Text style={reportStyles.body}>Proposed changes: {artifact.recommendation.proposed.join(" ") || "None proposed."}</Text>
+          <Text accessibilityRole="header" style={reportStyles.heading}>Suggested changes</Text>
+          <Text style={reportStyles.body}>{artifact.recommendation.proposed.join(" ") || "None proposed."}</Text>
           {developerToolsEnabled() && details ? <Text style={reportStyles.body}>Fixed baseline: {String(artifact.recommendation.fixed_baseline)}. Manual override: {String(artifact.recommendation.manual_override_active)}. Global lock: {String(artifact.recommendation.global_lock)}. Manual control prevents adjustment: {String(artifact.recommendation.manual_control_prevents_adjustment)}.</Text> : null}
           <Text style={reportStyles.body}>{artifact.recommendation.manual_control_prevents_adjustment ? "Your sample support is protected by manual control. Suggestions cannot change it." : "Suggestions are for review only. They never change support automatically."}</Text>
           {artifact.recommendation.limitations.map((text) => <Text key={text} style={reportStyles.body}>{text}</Text>)}

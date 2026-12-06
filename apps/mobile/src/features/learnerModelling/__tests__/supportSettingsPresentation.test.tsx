@@ -6,6 +6,8 @@ import { SupportSettingsScreen } from "../screens/SupportSettingsScreen";
 it("maps compact labels to existing appearance settings and keeps audio a preference", () => {
   render(<PreviewSessionBoundary enabled><SupportSettingsScreen /></PreviewSessionBoundary>);
   expect(screen.getByRole("header", { name: "Reading Settings" })).toBeTruthy();
+  expect(screen.getByRole("header", { name: "Your reading preferences" })).toBeTruthy();
+  expect(screen.getByRole("header", { name: "Current reading support" })).toBeTruthy();
   expect(screen.getAllByText("Demo \u00b7 Fictional data")).toHaveLength(1);
   expect(screen.queryByText("Sample Data")).toBeNull();
   const preview = () => StyleSheet.flatten(screen.getByTestId("support-sample-text").props.style);
@@ -25,6 +27,8 @@ it("maps compact labels to existing appearance settings and keeps audio a prefer
   fireEvent(screen.getByRole("switch", { name: "Audio-support preference" }), "valueChange", true);
   expect(screen.getByRole("switch", { name: "Audio-support preference" }).props.value).toBe(true);
   expect(screen.getByText("Audio playback is not connected.")).toBeTruthy();
+  expect(screen.getByText("Support settings are unavailable here. Your choices do not change reading support or tips.")).toBeTruthy();
+  expect(screen.queryByText("Settings recorded for this sample tip.")).toBeNull();
   fireEvent.press(screen.getByRole("button", { name: "Reset Settings" }));
   expect(preview().fontSize).toBe(18);
   expect(screen.getByRole("switch", { name: "Audio-support preference" }).props.value).toBe(false);

@@ -22,6 +22,8 @@ export function SupportSettingsScreen() {
       <Text style={styles.disclosure}>{"Demo \u00b7 Fictional data"}</Text>
     </View>
     <View style={styles.card}>
+      <Text accessibilityRole="header" style={styles.heading}>Your reading preferences</Text>
+      <Text style={styles.body}>Choose how the sample text looks and whether you would like audio.</Text>
       <View accessibilityRole="radiogroup" accessibilityLabel="Reading font size" style={styles.group}>
         <Text accessibilityRole="header" style={styles.heading}>Font size</Text>
         <View style={styles.choices}>
@@ -64,8 +66,8 @@ export function SupportSettingsScreen() {
       <Text accessibilityLiveRegion="polite" style={styles.disclosure}>{highlight ? "Highlighting is on in this sample." : "Highlighting is off in this sample."}</Text>
     </View>
     <View style={styles.card}>
-      <Text accessibilityRole="header" style={styles.heading}>Reading support</Text>
-      <Text style={styles.body}>Try the appearance of sample text here. Reading support and suggestions stay unchanged.</Text>
+      <Text accessibilityRole="header" style={styles.heading}>Current reading support</Text>
+      <Text style={styles.body}>Support settings are unavailable here. Your choices do not change reading support or tips.</Text>
     </View>
     <View style={styles.card}>
       <Text style={styles.body}>Save these choices on this device.</Text>

@@ -4,6 +4,7 @@ import { LearnerSuggestionsScreen } from "../screens/LearnerSuggestionsScreen";
 import { ConnectedLearnerJourney } from "../components/ConnectedLearnerJourney";
 import { DeveloperTestBoundary } from "../preview/DeveloperTestSession";
 import { Pp1ConnectionContext } from "../preview/Pp1Connection";
+import savedRecommendation from "../preview/backendRecommendationSnapshot.json";
 import { selectConnectedReplay } from "../preview/connectedSessionPreview";
 import { buildSyntheticDashboard } from "../preview/syntheticData";
 import { publishScenario } from "../preview/selectedScenario";
@@ -17,6 +18,7 @@ it("shows overview evidence and supplied reasons without inventing exact rules",
   expect(screen.queryByText("Sample Data")).toBeNull();
   expect(screen.getByText(dashboard.recommendation.explanation)).toBeTruthy();
   expect(screen.getByText(dashboard.recommendation.supportSuggestion)).toBeTruthy();
+  expect(screen.getByRole("header", { name: "Suggested changes" })).toBeTruthy();
   expect(screen.getByRole("header", { name: "Latest sample measurements" })).toBeTruthy();
   expect(screen.queryByRole("header", { name: "Latest reading session" })).toBeNull();
   const accuracy = dashboard.metrics.find(metric => metric.key === "reading_accuracy")!;
@@ -30,11 +32,23 @@ it("shows overview evidence and supplied reasons without inventing exact rules",
   for (const code of dashboard.recommendation.reasonCodes) expect(screen.getByText(`Reason code: ${code}`)).toBeTruthy();
   expect(screen.getByText("Exact rule conditions: Unavailable.")).toBeTruthy();
   expect(screen.getByText("Decision evidence: Unavailable")).toBeTruthy();
+  expect(screen.getByText(`Reading context: ${dashboard.contextSummary}`)).toBeTruthy();
+  expect(screen.getByRole("header", { name: "Current reading support" })).toBeTruthy();
+  expect(screen.getByText("Support settings are unavailable in this preview.")).toBeTruthy();
+  expect(screen.queryByText("Settings recorded for this sample tip.")).toBeNull();
   for (const metric of dashboard.metrics) {
     const label = metric.key === "reading_accuracy" ? "Reading Accuracy (%)" : metric.key === "reading_fluency_wpm" ? "Reading Speed (WPM)" : "Hesitations per 100 attempted words";
     expect(within(screen.getByTestId(`tip-evidence-${label}`)).getByText(`Progress evidence: ${metric.evidenceLabel}`)).toBeTruthy();
   }
 });
+it("keeps a hold recommendation as advice without presenting it as a suggested change", () => {
+  const dashboard = buildSyntheticDashboard("learner", 7);
+  render(<LearnerSuggestionsScreen dashboard={dashboard} demoMode periodDays={7} />);
+  expect(screen.getByRole("header", { name: "Keep current support" })).toBeTruthy();
+  expect(screen.getByText(dashboard.recommendation.supportSuggestion)).toBeTruthy();
+  expect(screen.queryByRole("header", { name: "Suggested changes" })).toBeNull();
+});
+
 it.each(["offline", "connected"])("uses the active %s scenario and its backend explanations faithfully", mode => {
   const artifact = selectConnectedReplay({ index: 3, development: true, demoMode: true, role: "learner" })!;
   const navigate = jest.fn();
@@ -55,12 +69,19 @@ it.each(["offline", "connected"])("uses the active %s scenario and its backend e
     expect(within(screen.getByTestId("tip-Hesitations per 100 attempted words")).getByText(String(Number(latest.hesitation) * 100))).toBeTruthy();
     expect(screen.getByText("ADVISORY ONLY")).toBeTruthy();
     expect(screen.getByText("No settings or reading level were changed automatically.")).toBeTruthy();
+    if (artifact.recommendation!.proposed.length) {
+      expect(screen.getByRole("header", { name: "Suggested changes" })).toBeTruthy();
+      for (const proposal of artifact.recommendation!.proposed) expect(screen.getByText(proposal)).toBeTruthy();
+    }
     fireEvent.press(screen.getByRole("button", { name: "Why This Tip?" }));
     expect(screen.getByRole("header", { name: "Comparable reading sessions" })).toBeTruthy();
     expect(screen.getByText("Reading tips use completed sessions with the same activity, difficulty, and support mode.")).toBeTruthy();
     expect(screen.getByText(`Completed sample sessions: ${artifact.includedSessionCount}`)).toBeTruthy();
     expect(screen.getByText("Comparable-session averages are unavailable in this preview.")).toBeTruthy();
     expect(screen.getByText(`Decision evidence: ${artifact.recommendation!.evidence_state}`)).toBeTruthy();
+    expect(screen.getByRole("header", { name: "Current reading support" })).toBeTruthy();
+    expect(screen.getByText(artifact.recommendation!.current)).toBeTruthy();
+    expect(screen.getByText("Settings recorded for this sample tip.")).toBeTruthy();
     expect(within(screen.getByTestId("tip-evidence-Reading Accuracy (%)")).getByText(`Progress evidence: ${accuracy.evidence_state}`)).toBeTruthy();
     expect(screen.getByText("Evidence status is not a confidence score.")).toBeTruthy();
     expect(screen.getByText("Exact rule conditions: Unavailable.")).toBeTruthy();
@@ -80,6 +101,9 @@ it("does not fabricate measurements, evidence quality or a decision for an empty
   expect(screen.getByText("Completed sample sessions: 0")).toBeTruthy();
   expect(screen.getByText("Decision evidence: Unavailable")).toBeTruthy();
   expect(screen.queryByText("Evidence status is not a confidence score.")).toBeNull();
+  expect(screen.getByText("Support settings are unavailable in this preview.")).toBeTruthy();
+  expect(screen.queryByText("Settings recorded for this sample tip.")).toBeNull();
+  expect(screen.queryByRole("header", { name: "Suggested changes" })).toBeNull();
 });
 
 it("keeps a missing latest-session measurement unavailable even when an older result exists", () => {
@@ -112,6 +136,12 @@ it("shows saved advice without inventing a session count or latest measurements"
     expect(screen.getByText("Session count and comparable-session averages are unavailable in this preview.")).toBeTruthy();
     expect(screen.queryByText(/Completed sample sessions:/)).toBeNull();
     expect(screen.queryByTestId("tip-Reading Accuracy (%)")).toBeNull();
+    expect(screen.getByRole("header", { name: "Current reading support" })).toBeTruthy();
+    expect(screen.getByText(savedRecommendation.presentation.current)).toBeTruthy();
+    expect(screen.getByText("Settings recorded for this sample tip.")).toBeTruthy();
+    expect(screen.getByRole("header", { name: "Suggested changes" })).toBeTruthy();
+    expect(screen.getByText(savedRecommendation.presentation.proposed.join(" "))).toBeTruthy();
+    expect(screen.getByText("No settings were changed. Review ideas with a parent or teacher.")).toBeTruthy();
     fireEvent.press(screen.getByRole("button", { name: "Return to demo suggestions" }));
     expect(screen.getByRole("header", { name: "Latest sample measurements" })).toBeTruthy();
   } finally { delete process.env.EXPO_PUBLIC_COMPONENT4_DEVELOPER_TOOLS; }

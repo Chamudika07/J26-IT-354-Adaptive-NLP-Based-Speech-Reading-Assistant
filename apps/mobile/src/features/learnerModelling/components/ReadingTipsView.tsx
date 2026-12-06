@@ -5,11 +5,12 @@ import { ReadingBuddyIllustration } from "./ReadingBuddyIllustration";
 
 export interface TipEvidenceMetric { label: string; value: string; evidence?: string; explanation?: string; observations?: string }
 /** Presentation only: decision reasons and evidence come from the selected source. */
-export function ReadingTipsView({ disclosure, title, metrics, completedSessionCount, evidenceSource, reasons, nextSteps, reasonCodes = [], evidenceState, current, limitations = [], unavailableReason, onReport, developerAction, periodLabel, currentLabel = "Current support" }: {
+export function ReadingTipsView({ disclosure, title, metrics, completedSessionCount, evidenceSource, reasons, nextSteps, suggestedChanges = [], reasonCodes = [], evidenceState, configuredSupport, readingContext, limitations = [], unavailableReason, onReport, developerAction, periodLabel }: {
   disclosure: string; title: string; metrics: readonly TipEvidenceMetric[]; reasons: readonly string[];
   completedSessionCount: number; evidenceSource: "connected-history" | "demo-summary";
-  nextSteps: readonly string[]; reasonCodes?: readonly string[]; evidenceState?: string;
-  current?: string; limitations?: readonly string[]; unavailableReason?: string; onReport?: () => void; developerAction?: ReactNode; periodLabel?: string; currentLabel?: string;
+  nextSteps: readonly string[]; suggestedChanges?: readonly string[]; reasonCodes?: readonly string[]; evidenceState?: string;
+  configuredSupport?: string; readingContext?: string; limitations?: readonly string[];
+  unavailableReason?: string; onReport?: () => void; developerAction?: ReactNode; periodLabel?: string;
 }) {
   const [details, setDetails] = useState(false);
   const usesComparableHistory = evidenceSource === "connected-history";
@@ -52,7 +53,12 @@ export function ReadingTipsView({ disclosure, title, metrics, completedSessionCo
         <Text style={styles.body}>Decision evidence: {evidenceState ?? "Unavailable"}</Text>
         {evidenceState ? <Text style={styles.disclosure}>Evidence status is not a confidence score.</Text> : null}
         {periodLabel ? <Text style={styles.body}>{periodLabel}</Text> : null}
-        {current ? <Text style={styles.body}>{currentLabel}: {current}</Text> : null}
+        {readingContext ? <Text style={styles.body}>Reading context: {readingContext}</Text> : null}
+        <Text accessibilityRole="header" style={styles.heading}>Current reading support</Text>
+        {configuredSupport ? <>
+          <Text style={styles.body}>{configuredSupport}</Text>
+          <Text style={styles.body}>Settings recorded for this sample tip.</Text>
+        </> : <Text style={styles.body}>Support settings are unavailable in this preview.</Text>}
         {reasonCodes.map(code => <Text key={code} style={styles.body}>Reason code: {code}</Text>)}
         {metrics.filter(metric => metric.evidence || metric.explanation || metric.observations).map(metric => <View key={metric.label} testID={`tip-evidence-${metric.label}`} style={styles.details}>
           <Text style={styles.heading}>{metric.label}</Text>
@@ -64,6 +70,10 @@ export function ReadingTipsView({ disclosure, title, metrics, completedSessionCo
       </View> : null}
     </View>
     <View style={styles.card}>
+      {suggestedChanges.length > 0 ? <>
+        <Text accessibilityRole="header" style={styles.heading}>Suggested changes</Text>
+        {suggestedChanges.map(text => <Text key={text} style={styles.body}>{text}</Text>)}
+      </> : null}
       <View style={styles.sectionHeading}><TipPicture symbol={"\uD83D\uDCD6"} background="#EAFBF1" /><Text accessibilityRole="header" style={[styles.heading, styles.headingText]}>What should I do next?</Text></View>
       {nextSteps.map(text => <Text key={text} style={styles.body}>{text}</Text>)}
       {onReport ? <Pressable accessibilityRole="button" onPress={onReport} style={styles.primary}><Text style={styles.primaryText}>Next: My Reading Report</Text></Pressable> : null}
