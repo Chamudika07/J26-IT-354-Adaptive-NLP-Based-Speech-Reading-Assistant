@@ -5,6 +5,7 @@ missing-measurement handling, context partitioning, and deterministic stability 
 synthetic test fixtures.
 """
 
+from dataclasses import replace
 from datetime import UTC, datetime
 
 import pytest
@@ -12,6 +13,7 @@ import pytest
 from app.modules.learner_modelling.analytics import (
     ENGAGEMENT_FORMULA_VERSION,
     CompletionStatistics,
+    CompletionStatus,
     EngagementIndicator,
     EngagementWeights,
     PartitionKey,
@@ -265,8 +267,7 @@ def test_experimental_engagement_known_values() -> None:
     assert "heuristic" in result.disclaimer.lower()
 
 
-def test_experimental_engagement_missing_measurements_returns_none() -> None:
-    # Missing pause duration must cause indicator to return None
+def test_experimental_engagement_distinguishes_missing_and_zero_pause_duration() -> None:
     telemetry = SessionTelemetry(
         session_start_time=_utc(2024, 1, 1),
         words_attempted=50,
@@ -274,12 +275,23 @@ def test_experimental_engagement_missing_measurements_returns_none() -> None:
         target_word_count=50,
         active_duration_ms=30000,
         total_duration_ms=40000,
+        pause_count=0,
         total_pause_duration_ms=None,
     )
-    result = calculate_experimental_engagement(telemetry)
-    assert result.is_computable is False
-    assert result.score is None
-    assert "total_pause_duration_ms" in result.missing_measurements
+    missing = calculate_experimental_engagement(telemetry)
+    measured_zero = calculate_experimental_engagement(replace(telemetry, total_pause_duration_ms=0))
+
+    assert missing.is_computable is False
+    assert missing.score is None
+    assert missing.completion_subscore is None
+    assert missing.active_time_subscore is None
+    assert missing.pause_efficiency_subscore is None
+    assert missing.missing_measurements == ["total_pause_duration_ms"]
+
+    assert measured_zero.is_computable is True
+    assert measured_zero.missing_measurements == []
+    assert measured_zero.pause_efficiency_subscore == 1.0
+    assert measured_zero.score == 0.9250
 
 
 def test_experimental_engagement_custom_weights() -> None:
@@ -302,6 +314,7 @@ def test_experimental_engagement_custom_weights() -> None:
     # composite = 0.40*1.0 + 0.40*0.80 + 0.20*0.50 = 0.40 + 0.32 + 0.10 = 0.8200
     assert result.score == 0.8200
     assert result.weights == custom_weights
+    assert result.formula_version == ENGAGEMENT_FORMULA_VERSION
 
 
 def test_engagement_weights_validation() -> None:
@@ -552,27 +565,37 @@ def test_session_telemetry_additional_invariants() -> None:
         )
 
 
-def test_experimental_engagement_interrupted_and_zero_active_duration() -> None:
-    # Interrupted session with 50/100 words attempted:
-    # completion_subscore = 0.50 * (50/100) = 0.2500
-    # active_time = 0 -> active_time_subscore = 0.0, pause_efficiency = 0.0
-    telemetry_interrupted = SessionTelemetry(
+@pytest.mark.parametrize(
+    ("status", "words_attempted", "expected_completion", "expected_score"),
+    [
+        ("interrupted", 50, 0.25, 0.1250),
+        ("abandoned", 50, 0.50, 0.2500),
+        ("abandoned", 120, 1.00, 0.5000),
+        ("completed", 50, 1.00, 0.5000),
+    ],
+)
+def test_experimental_engagement_with_zero_active_duration(
+    status: CompletionStatus,
+    words_attempted: int,
+    expected_completion: float,
+    expected_score: float,
+) -> None:
+    telemetry = SessionTelemetry(
         session_start_time=_utc(2024, 1, 1),
-        words_attempted=50,
+        words_attempted=words_attempted,
         words_correct=45,
         target_word_count=100,
         active_duration_ms=0,
         total_duration_ms=50000,
         total_pause_duration_ms=20000,
-        completion_status="interrupted",
+        completion_status=status,
     )
-    result = calculate_experimental_engagement(telemetry_interrupted)
+    result = calculate_experimental_engagement(telemetry)
     assert result.is_computable is True
-    assert result.completion_subscore == 0.2500
+    assert result.completion_subscore == expected_completion
     assert result.active_time_subscore == 0.0
     assert result.pause_efficiency_subscore == 0.0
-    # composite = 0.50 * 0.2500 + 0.30 * 0.0 + 0.20 * 0.0 = 0.1250
-    assert result.score == 0.1250
+    assert result.score == expected_score
 
 
 def test_experimental_engagement_missing_target_or_total_duration() -> None:

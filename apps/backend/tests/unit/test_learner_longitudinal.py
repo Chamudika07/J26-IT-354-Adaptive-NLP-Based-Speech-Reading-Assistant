@@ -53,6 +53,7 @@ def _observation(
     active_duration_ms: int = 60000,
     total_duration_ms: int = 70000,
     hesitation_count: int | None = 8,
+    pause_count: int | None = None,
     total_pause_duration_ms: int | None = 10000,
     task_type: str = "independent_reading",
     difficulty_tier: str = "intermediate",
@@ -69,6 +70,7 @@ def _observation(
         active_duration_ms=active_duration_ms,
         total_duration_ms=total_duration_ms,
         hesitation_count=hesitation_count,
+        pause_count=pause_count,
         total_pause_duration_ms=total_pause_duration_ms,
         task_type=task_type,
         difficulty_tier=difficulty_tier,
@@ -244,6 +246,37 @@ def test_zero_duration_session_can_contribute_other_valid_metrics() -> None:
     assert metrics["hesitation_rate_per_word"].first_value == Decimal("0.2000")
     assert metrics["reading_fluency_wpm"].first_value is None
     assert metrics["engagement_score"].first_value is None
+
+
+def test_missing_pause_duration_does_not_count_toward_engagement_trend() -> None:
+    observations = [_observation(1, total_pause_duration_ms=None)]
+    observations.extend(_observation(day, total_pause_duration_ms=0) for day in range(2, 7))
+    metrics = _metrics(observations)
+
+    engagement = metrics["engagement_score"]
+    assert engagement.total_relevant_sessions == 6
+    assert engagement.valid_observation_count == 5
+    assert engagement.missing_observation_count == 1
+    assert engagement.missing_observations[0].reason_code == "engagement_inputs_missing"
+    assert engagement.first_observed_at == _utc(2)
+    assert engagement.mean_value == Decimal("0.9571")
+    assert engagement.evidence_sufficient is False
+    assert engagement.change_direction == "insufficient_evidence"
+    assert engagement.numeric_change is None
+    assert metrics["reading_accuracy"].evidence_sufficient is True
+
+
+def test_hesitation_frequency_does_not_use_pause_count() -> None:
+    observations = [
+        _observation(1, hesitation_count=3, pause_count=7),
+        _observation(2, hesitation_count=None, pause_count=7),
+    ]
+    hesitation = _metrics(observations)["hesitation_rate_per_word"]
+
+    assert hesitation.valid_observation_count == 1
+    assert hesitation.mean_value == Decimal("0.0300")
+    assert hesitation.missing_observation_count == 1
+    assert hesitation.missing_observations[0].reason_code == "hesitation_not_measured"
 
 
 def test_empty_analysis_window_has_empty_deterministic_report() -> None:
