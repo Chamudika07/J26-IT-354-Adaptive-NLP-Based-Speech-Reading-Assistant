@@ -5,12 +5,14 @@ import { ReadingBuddyIllustration } from "./ReadingBuddyIllustration";
 
 export interface TipEvidenceMetric { label: string; value: string; evidence?: string; explanation?: string; observations?: string }
 /** Presentation only: decision reasons and evidence come from the selected source. */
-export function ReadingTipsView({ disclosure, title, metrics, reasons, nextSteps, reasonCodes = [], evidenceState, current, limitations = [], unavailableReason, onReport, developerAction, periodLabel, currentLabel = "Current support" }: {
+export function ReadingTipsView({ disclosure, title, metrics, completedSessionCount, evidenceSource, reasons, nextSteps, reasonCodes = [], evidenceState, current, limitations = [], unavailableReason, onReport, developerAction, periodLabel, currentLabel = "Current support" }: {
   disclosure: string; title: string; metrics: readonly TipEvidenceMetric[]; reasons: readonly string[];
+  completedSessionCount: number; evidenceSource: "connected-history" | "demo-summary";
   nextSteps: readonly string[]; reasonCodes?: readonly string[]; evidenceState?: string;
   current?: string; limitations?: readonly string[]; unavailableReason?: string; onReport?: () => void; developerAction?: ReactNode; periodLabel?: string; currentLabel?: string;
 }) {
   const [details, setDetails] = useState(false);
+  const usesComparableHistory = evidenceSource === "connected-history";
   const uniqueReasons = [...new Set(reasons)];
   return <ScrollView style={styles.scroll} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
     <View style={styles.header}>
@@ -25,7 +27,7 @@ export function ReadingTipsView({ disclosure, title, metrics, reasons, nextSteps
       <Text style={styles.body}>No settings or reading level were changed automatically.</Text>
     </View>
     <View style={styles.card}>
-      <Text accessibilityRole="header" style={styles.heading}>Reading evidence</Text>
+      <Text accessibilityRole="header" style={styles.heading}>{usesComparableHistory ? "Latest reading session" : "Latest sample measurements"}</Text>
       <View style={styles.metrics}>
         {metrics.map(metric => <View key={metric.label} testID={`tip-${metric.label}`} style={styles.metric}>
           <Text style={styles.value}>{metric.value}</Text><Text style={styles.metricLabel}>{metric.label}</Text>
@@ -42,6 +44,10 @@ export function ReadingTipsView({ disclosure, title, metrics, reasons, nextSteps
         <Text style={styles.actionText}>{details ? "Hide evidence details" : "See evidence details"}</Text>
       </Pressable>
       {details ? <View style={styles.details}>
+        <Text accessibilityRole="header" style={styles.heading}>{usesComparableHistory ? "Comparable reading sessions" : "Sample reading history"}</Text>
+        {usesComparableHistory ? <Text style={styles.body}>Reading tips use completed sessions with the same activity, difficulty, and support mode.</Text> : null}
+        <Text style={styles.body}>Completed sample sessions: {completedSessionCount}</Text>
+        <Text style={styles.body}>Comparable-session averages are unavailable in this preview.</Text>
         <Text style={styles.body}>Exact rule conditions: Unavailable.</Text>
         <Text style={styles.body}>Decision evidence: {evidenceState ?? "Unavailable"}</Text>
         {evidenceState ? <Text style={styles.disclosure}>Evidence status is not a confidence score.</Text> : null}

@@ -25,21 +25,28 @@ export function ConnectedLearnerJourney({ artifact: a, destination, onNavigate, 
     metrics={[{ label: "Completed Sessions", value: String(a.includedSessionCount) }, { label: "Reading Accuracy (%)", value: latest.accuracy === null ? "Unavailable" : `${format(latest.accuracy)}%` }, { label: "Reading Speed (WPM)", value: latest.speed === null ? "Unavailable" : `${format(latest.speed)} WPM` }, { label: "Hesitations per 100 attempted words", value: latest.hesitation === null ? "Unavailable" : format(latest.hesitation) }]}
     currentSummary={<View style={{ gap: 10 }}>{a.reportStatements.map(text => <Text key={text} style={s.body}>{text}</Text>)}</View>}
     currentDetails={<Text style={s.body}>{a.disclaimer}</Text>} />;
-  if (destination === "suggestions") return <ReadingTipsView
-    disclosure={session.source === "laptop" ? "Synthetic Sample Data \u00b7 Calculated on laptop" : "Demo \u00b7 Fictional data"}
-    title={a.recommendation?.action ?? "Keep reading to find a helpful tip."}
-    metrics={[{ label: "Completed Sessions", value: String(a.includedSessionCount) },
-      ...([{ key: "reading_accuracy", label: "Reading Accuracy (%)", scale: 100, unit: "%" }, { key: "reading_fluency_wpm", label: "Reading Speed (WPM)", scale: 1, unit: " WPM" }, { key: "hesitation_rate_per_word", label: "Hesitations per 100 attempted words", scale: 100, unit: "" }] as const).map(item => {
+  if (destination === "suggestions") {
+    const latestSession = a.history.at(-1);
+    return <ReadingTipsView
+      disclosure={session.source === "laptop" ? "Synthetic Sample Data \u00b7 Calculated on laptop" : "Demo \u00b7 Fictional data"}
+      title={a.recommendation?.action ?? "Keep reading to find a helpful tip."}
+      completedSessionCount={a.includedSessionCount} evidenceSource="connected-history"
+      metrics={([
+        { key: "reading_accuracy", field: "accuracy", label: "Reading Accuracy (%)", scale: 100, unit: "%" },
+        { key: "reading_fluency_wpm", field: "wpm", label: "Reading Speed (WPM)", scale: 1, unit: " WPM" },
+        { key: "hesitation_rate_per_word", field: "hesitation", label: "Hesitations per 100 attempted words", scale: 100, unit: "" },
+      ] as const).map(item => {
         const supplied = a.metrics.find(m => m.metric_name === item.key);
-        const value = metric(item.key, item.scale);
+        const value = number(latestSession?.[item.field], item.scale);
         return { label: item.label, value: value === null ? "Unavailable" : `${format(value)}${item.unit}`, evidence: supplied?.evidence_state, explanation: supplied?.explanation };
-      })]}
-    reasons={[...a.recommendationExplanation, ...(a.recommendation?.reasons ?? [])]}
-    periodLabel={`${a.reportingStartUtc.slice(0, 10)} to ${a.reportingEndUtc.slice(0, 10)}`} evidenceState={a.recommendation?.evidence_state} current={a.recommendation?.current ?? undefined}
-    limitations={[...(a.recommendation?.limitations ?? []), ...(a.recommendation ? [a.recommendation.disclaimer] : []), a.disclaimer]}
-    unavailableReason={!a.recommendation ? "There are not enough comparable reading results to recommend a change yet." : undefined}
-    nextSteps={[...(a.recommendation?.proposed ?? []), a.recommendation?.manual_control_prevents_adjustment ? "Manual control keeps support unchanged." : "Review this tip with a parent or teacher. No settings are changed."]}
-    onReport={() => onNavigate?.("report")} />;
+      })}
+      reasons={[...a.recommendationExplanation, ...(a.recommendation?.reasons ?? [])]}
+      periodLabel={`${a.reportingStartUtc.slice(0, 10)} to ${a.reportingEndUtc.slice(0, 10)}`} evidenceState={a.recommendation?.evidence_state} current={a.recommendation?.current ?? undefined}
+      limitations={[...(a.recommendation?.limitations ?? []), ...(a.recommendation ? [a.recommendation.disclaimer] : []), a.disclaimer]}
+      unavailableReason={!a.recommendation ? "There are not enough comparable reading results to recommend a change yet." : undefined}
+      nextSteps={[...(a.recommendation?.proposed ?? []), a.recommendation?.manual_control_prevents_adjustment ? "Manual control keeps support unchanged." : "Review this tip with a parent or teacher. No settings are changed."]}
+      onReport={() => onNavigate?.("report")} />;
+  }
   if (destination === "profile") return <LearnerProfileView demoMode sessions={a.includedSessionCount} accuracy={latest.accuracy === null ? "Unavailable" : `${format(latest.accuracy)}%`} speed={latest.speed === null ? "Unavailable" : `${format(latest.speed)} WPM`}
     history={a.history.map(h => ({ id: String(h.sequence), label: `Sample ${h.sequence}`, date: new Date(h.recordedAt).toLocaleDateString("en-GB", { timeZone: "UTC" }), accuracy: h.accuracy === null ? "Unavailable" : `${format(number(h.accuracy, 100))}%`, speed: h.wpm === null ? "Unavailable" : `${format(number(h.wpm))} WPM`, hesitation: h.hesitation === null ? "Unavailable" : `${format(number(h.hesitation, 100))} per 100 attempted words` }))}
     onAnalytics={() => onNavigate?.("progress")} onSettings={() => onNavigate?.("settings")}

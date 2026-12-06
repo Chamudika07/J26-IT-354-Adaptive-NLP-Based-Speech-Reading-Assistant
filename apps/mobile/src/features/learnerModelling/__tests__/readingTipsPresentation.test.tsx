@@ -17,10 +17,16 @@ it("shows overview evidence and supplied reasons without inventing exact rules",
   expect(screen.queryByText("Sample Data")).toBeNull();
   expect(screen.getByText(dashboard.recommendation.explanation)).toBeTruthy();
   expect(screen.getByText(dashboard.recommendation.supportSuggestion)).toBeTruthy();
-  expect(within(screen.getByTestId("tip-Completed Sessions")).getByText(String(dashboard.includedSessionCount))).toBeTruthy();
+  expect(screen.getByRole("header", { name: "Latest sample measurements" })).toBeTruthy();
+  expect(screen.queryByRole("header", { name: "Latest reading session" })).toBeNull();
+  const accuracy = dashboard.metrics.find(metric => metric.key === "reading_accuracy")!;
+  expect(within(screen.getByTestId("tip-Reading Accuracy (%)")).getByText(`${accuracy.latestValue}%`)).toBeTruthy();
   const toggle = screen.getByRole("button", { name: "Why This Tip?" });
   expect(StyleSheet.flatten(toggle.props.style).minHeight).toBeGreaterThanOrEqual(44);
   fireEvent.press(toggle);
+  expect(screen.getByRole("header", { name: "Sample reading history" })).toBeTruthy();
+  expect(screen.getByText(`Completed sample sessions: ${dashboard.includedSessionCount}`)).toBeTruthy();
+  expect(screen.getByText("Comparable-session averages are unavailable in this preview.")).toBeTruthy();
   for (const code of dashboard.recommendation.reasonCodes) expect(screen.getByText(`Reason code: ${code}`)).toBeTruthy();
   expect(screen.getByText("Exact rule conditions: Unavailable.")).toBeTruthy();
   expect(screen.getByText("Decision evidence: Unavailable")).toBeTruthy();
@@ -41,10 +47,19 @@ it.each(["offline", "connected"])("uses the active %s scenario and its backend e
     expect(screen.getAllByText(mode === "connected" ? "Synthetic Sample Data \u00b7 Calculated on laptop" : "Demo \u00b7 Fictional data")).toHaveLength(1);
     for (const reason of new Set([...artifact.recommendationExplanation, ...artifact.recommendation!.reasons])) expect(screen.getAllByText(reason)).toHaveLength(1);
     const accuracy = artifact.metrics.find(metric => metric.metric_name === "reading_accuracy")!;
-    expect(within(screen.getByTestId("tip-Reading Accuracy (%)")).getByText(`${Number((Number(accuracy.latest_value) * 100).toFixed(2))}%`)).toBeTruthy();
+    expect(screen.getByRole("header", { name: "Latest reading session" })).toBeTruthy();
+    expect(screen.queryByText(/Completed sample sessions:/)).toBeNull();
+    const latest = artifact.history.at(-1)!;
+    expect(within(screen.getByTestId("tip-Reading Accuracy (%)")).getByText(`${Number(latest.accuracy) * 100}%`)).toBeTruthy();
+    expect(within(screen.getByTestId("tip-Reading Speed (WPM)")).getByText(`${Number(latest.wpm)} WPM`)).toBeTruthy();
+    expect(within(screen.getByTestId("tip-Hesitations per 100 attempted words")).getByText(String(Number(latest.hesitation) * 100))).toBeTruthy();
     expect(screen.getByText("ADVISORY ONLY")).toBeTruthy();
     expect(screen.getByText("No settings or reading level were changed automatically.")).toBeTruthy();
     fireEvent.press(screen.getByRole("button", { name: "Why This Tip?" }));
+    expect(screen.getByRole("header", { name: "Comparable reading sessions" })).toBeTruthy();
+    expect(screen.getByText("Reading tips use completed sessions with the same activity, difficulty, and support mode.")).toBeTruthy();
+    expect(screen.getByText(`Completed sample sessions: ${artifact.includedSessionCount}`)).toBeTruthy();
+    expect(screen.getByText("Comparable-session averages are unavailable in this preview.")).toBeTruthy();
     expect(screen.getByText(`Decision evidence: ${artifact.recommendation!.evidence_state}`)).toBeTruthy();
     expect(within(screen.getByTestId("tip-evidence-Reading Accuracy (%)")).getByText(`Progress evidence: ${accuracy.evidence_state}`)).toBeTruthy();
     expect(screen.getByText("Evidence status is not a confidence score.")).toBeTruthy();
@@ -62,8 +77,44 @@ it("does not fabricate measurements, evidence quality or a decision for an empty
   expect(screen.getAllByText("Unavailable")).toHaveLength(3);
   for (const reason of artifact.recommendationExplanation) expect(screen.getByText(reason)).toBeTruthy();
   fireEvent.press(screen.getByRole("button", { name: "Why This Tip?" }));
+  expect(screen.getByText("Completed sample sessions: 0")).toBeTruthy();
   expect(screen.getByText("Decision evidence: Unavailable")).toBeTruthy();
   expect(screen.queryByText("Evidence status is not a confidence score.")).toBeNull();
+});
+
+it("keeps a missing latest-session measurement unavailable even when an older result exists", () => {
+  const artifact = selectConnectedReplay({ index: 2, development: true, demoMode: true, role: "learner" })!;
+  const [first, latest] = artifact.history;
+  const earlierWpm = first!.wpm;
+  const history = [first!, { ...latest!, wpm: null, hesitation: "0" }];
+  const metrics = artifact.metrics.map(metric => metric.metric_name === "reading_fluency_wpm"
+    ? { ...metric, latest_value: earlierWpm }
+    : metric);
+  render(<DeveloperTestBoundary enabled><ConnectedLearnerJourney artifact={{ ...artifact, history, metrics }} destination="suggestions" /></DeveloperTestBoundary>);
+
+  const speed = within(screen.getByTestId("tip-Reading Speed (WPM)"));
+  expect(speed.getByText("Unavailable")).toBeTruthy();
+  expect(speed.queryByText(`${earlierWpm} WPM`)).toBeNull();
+  expect(within(screen.getByTestId("tip-Hesitations per 100 attempted words")).getByText("0")).toBeTruthy();
+  expect(screen.getByText("There are not enough comparable reading results to recommend a change yet.")).toBeTruthy();
+  fireEvent.press(screen.getByRole("button", { name: "Why This Tip?" }));
+  expect(screen.getByText("Completed sample sessions: 2")).toBeTruthy();
+  expect(screen.getByText("Comparable-session averages are unavailable in this preview.")).toBeTruthy();
+});
+
+it("shows saved advice without inventing a session count or latest measurements", () => {
+  process.env.EXPO_PUBLIC_COMPONENT4_DEVELOPER_TOOLS = "1";
+  const dashboard = buildSyntheticDashboard("learner", 30);
+  try {
+    render(<LearnerSuggestionsScreen dashboard={dashboard} demoMode periodDays={30} />);
+    fireEvent.press(screen.getByRole("button", { name: "View backend synthetic recommendation" }));
+    expect(screen.getByRole("header", { name: "Comparable reading sessions" })).toBeTruthy();
+    expect(screen.getByText("Session count and comparable-session averages are unavailable in this preview.")).toBeTruthy();
+    expect(screen.queryByText(/Completed sample sessions:/)).toBeNull();
+    expect(screen.queryByTestId("tip-Reading Accuracy (%)")).toBeNull();
+    fireEvent.press(screen.getByRole("button", { name: "Return to demo suggestions" }));
+    expect(screen.getByRole("header", { name: "Latest sample measurements" })).toBeTruthy();
+  } finally { delete process.env.EXPO_PUBLIC_COMPONENT4_DEVELOPER_TOOLS; }
 });
 
 it("adds decorative book artwork and meaningful icons without changing the recommendation or announcements", () => {

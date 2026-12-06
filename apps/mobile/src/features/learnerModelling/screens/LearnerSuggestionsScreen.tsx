@@ -32,7 +32,9 @@ export function LearnerSuggestionsScreen(props: LearnerReportProps) {
         <Text style={reportStyles.heading}>{snapshot.presentation.action ?? "Recommendation unavailable"}</Text>
         <Text style={reportStyles.body}>Suggested changes: {snapshot.presentation.proposed.length ? snapshot.presentation.proposed.join(" ") : "None proposed."}</Text>
         {snapshot.presentation.reasons.map((text) => <Text key={text} style={reportStyles.body}>{text}</Text>)}
-        <Text style={reportStyles.heading}>Evidence and limits</Text>
+        <Text accessibilityRole="header" style={reportStyles.heading}>Comparable reading sessions</Text>
+        <Text style={reportStyles.body}>This tip uses completed sample sessions with the same activity, difficulty, and support mode.</Text>
+        <Text style={reportStyles.body}>Session count and comparable-session averages are unavailable in this preview.</Text>
         <Text style={reportStyles.body}>Evidence: {snapshot.presentation.evidence_state}</Text>
         {snapshot.presentation.limitations.length === 0 ? <Text style={reportStyles.body}>No extra evidence limitations reported by this saved decision.</Text> : null}
         {snapshot.presentation.limitations.map((text) => <Text key={text} style={reportStyles.body}>{text}</Text>)}
@@ -47,7 +49,8 @@ export function LearnerSuggestionsScreen(props: LearnerReportProps) {
   const recommendation = props.dashboard.recommendation;
   const titles = { maintain: "Keep current support", adjust_support: "Review reading support", adjust_difficulty: "Review reading level" };
   return <ReadingTipsView disclosure={"Demo \u00b7 Fictional data"} developerAction={developerToolsEnabled() ? toggle : undefined} title={titles[recommendation.action]}
-    metrics={[{ label: "Completed Sessions", value: String(props.dashboard.includedSessionCount) }, ...props.dashboard.metrics.map(metric => ({ label: metric.key === "reading_accuracy" ? "Reading Accuracy (%)" : metric.key === "reading_fluency_wpm" ? "Reading Speed (WPM)" : "Hesitations per 100 attempted words", value: props.dashboard.includedSessionCount ? `${metric.latestValue}${metric.key === "reading_accuracy" ? "%" : metric.key === "reading_fluency_wpm" ? " WPM" : ""}` : "Unavailable", evidence: metric.evidenceLabel, explanation: metric.explanation, observations: metric.validObservationCount !== undefined && metric.missingObservationCount !== undefined ? `Valid observations: ${metric.validObservationCount}; missing measurements: ${metric.missingObservationCount}` : undefined }))]}
+    completedSessionCount={props.dashboard.includedSessionCount} evidenceSource="demo-summary"
+    metrics={props.dashboard.metrics.map(metric => ({ label: metric.key === "reading_accuracy" ? "Reading Accuracy (%)" : metric.key === "reading_fluency_wpm" ? "Reading Speed (WPM)" : "Hesitations per 100 attempted words", value: props.dashboard.includedSessionCount ? `${metric.latestValue}${metric.key === "reading_accuracy" ? "%" : metric.key === "reading_fluency_wpm" ? " WPM" : ""}` : "Unavailable", evidence: metric.evidenceLabel, explanation: metric.explanation, observations: metric.validObservationCount !== undefined && metric.missingObservationCount !== undefined ? `Valid observations: ${metric.validObservationCount}; missing measurements: ${metric.missingObservationCount}` : undefined }))}
     limitations={[...props.dashboard.limitations, props.dashboard.disclaimer]} reasons={[recommendation.explanation]} reasonCodes={recommendation.reasonCodes} current={props.dashboard.contextSummary} currentLabel="Reading context" periodLabel={`${props.periodDays}-day reporting period`}
     nextSteps={[recommendation.supportSuggestion, ...(recommendation.action === "adjust_difficulty" ? [`Suggested reading level: ${recommendation.recommendedTier}`] : []), "Review this suggestion with a parent or teacher before making changes."]} />;
 }
