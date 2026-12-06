@@ -35,7 +35,7 @@ it.each([7, 30, 90] as const)("preserves learner observations in the playful %d-
   } else {
     expect(screen.getByText("Demo data shows more words read correctly.")).toBeTruthy();
     expect(screen.getByText("Demo data shows more words read each minute.")).toBeTruthy();
-    expect(screen.getByText("Demo data shows fewer pauses per 100 attempted words.")).toBeTruthy();
+    expect(screen.getByText("Demo data shows fewer hesitations per 100 attempted words.")).toBeTruthy();
   }
 });
 

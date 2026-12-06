@@ -61,7 +61,7 @@ function learnerInsight(metric: MetricPreview): string {
     return "Demo data shows more words read each minute.";
   }
   if (metric.key === "hesitation_rate_per_word" && metric.changeDirection === "decreased") {
-    return "Demo data shows fewer pauses per 100 attempted words.";
+    return "Demo data shows fewer hesitations per 100 attempted words.";
   }
   return "Every reading session helps us learn about practice. See the observations below.";
 }
