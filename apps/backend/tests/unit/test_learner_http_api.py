@@ -274,6 +274,75 @@ def test_ingest_and_exact_retry_return_minimal_receipts(boundary, monkeypatch):
     assert boundary.db.commit.call_count == 2
 
 
+def test_finalized_session_appears_once_in_progress_after_exact_retry(boundary, monkeypatch):
+    lookup = prepare_ingestion(boundary, monkeypatch, consent=True)
+    data = payload(boundary)
+    progress_url = f"{ROOT}/learners/{boundary.learner_id}/progress"
+
+    def read_history(_db, query):
+        # Expose each captured write so a second insert would appear in progress.
+        stored_rows = [call.args[1] for call in boundary.insert_session.call_args_list]
+        return tuple(
+            HistoricalSessionRecord(
+                id=row.id,
+                session_start_time=row.session_start_time,
+                task_type=row.task_type,
+                difficulty_tier=row.difficulty_tier,
+                support_mode=row.support_mode,
+                completion_status=row.completion_status,
+                words_attempted=row.words_attempted,
+                words_correct=row.words_correct,
+                target_word_count=row.target_word_count,
+                active_duration_ms=row.active_duration_ms,
+                total_duration_ms=row.total_duration_ms,
+                hesitation_count=row.hesitation_count,
+                total_pause_duration_ms=row.total_pause_duration_ms,
+            )
+            for row in stored_rows
+            if row.learner_id == query.learner_id
+            and query.start_at_utc <= row.session_start_time < query.end_at_utc
+        )
+
+    boundary.history.side_effect = read_history
+    response = boundary.client.post(f"{ROOT}/reading-sessions", json=data)
+    assert response.status_code == 201
+    boundary.insert_session.assert_called_once()
+    row = boundary.insert_session.call_args.args[1]
+    receipt = response.json()
+    assert receipt == {
+        "id": str(row.id),
+        "client_session_id": data["client_session_id"],
+        "created": True,
+    }
+
+    progress = boundary.client.get(progress_url, params=PARAMS)
+    assert progress.status_code == 200
+    projection = progress.json()
+    assert projection["included_session_count"] == 1
+    (context,) = projection["contexts"]
+    metrics = {metric["metric_name"]: metric for metric in context["metrics"]}
+    # The fixture records 90 correct of 100 attempted words and four active minutes.
+    accuracy = metrics["reading_accuracy"]
+    assert accuracy["unit"] == "proportion"
+    assert Decimal(accuracy["latest_value"]) == Decimal("0.90")
+    fluency = metrics["reading_fluency_wpm"]
+    assert fluency["unit"] == "words_per_minute"
+    assert Decimal(fluency["latest_value"]) == Decimal("25.00")
+    hesitation = metrics["hesitation_rate_per_word"]
+    assert hesitation["first_value"] is None
+    assert hesitation["latest_value"] is None
+    assert hesitation["evidence_state"] == "no_observations"
+
+    lookup.return_value = row
+    retry = boundary.client.post(f"{ROOT}/reading-sessions", json=data)
+    assert retry.status_code == 200
+    assert retry.json() == receipt | {"created": False}
+    progress_after_retry = boundary.client.get(progress_url, params=PARAMS)
+    assert progress_after_retry.status_code == 200
+    assert progress_after_retry.json()["included_session_count"] == 1
+    boundary.insert_session.assert_called_once()
+
+
 def test_ingestion_requires_consent_and_does_not_commit(boundary, monkeypatch):
     lookup = prepare_ingestion(boundary, monkeypatch, consent=False)
     response = boundary.client.post(f"{ROOT}/reading-sessions", json=payload(boundary))
