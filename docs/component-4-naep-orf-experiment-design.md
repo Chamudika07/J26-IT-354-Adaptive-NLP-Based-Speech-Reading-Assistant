@@ -43,6 +43,23 @@ The complete verified release has 1,800 eligible cases. Its expected counts are 
 python -B -m unittest discover -s research/naep_orf/tests -v
 ```
 
+### Run training-only CV
+
+The experiment requires NumPy. The verified runtime is Python 3.12.16 with NumPy 2.3.5. The backend virtual environment does not include NumPy. This step uses an existing interpreter without installing or upgrading packages. Keep the external ZIP outside the Git repository.
+
+Run these commands from the repository root. `PATH_TO_EXISTING_NUMPY_ENABLED_PYTHON` is a placeholder for an executable path on your machine.
+
+```powershell
+# Set these to the existing NumPy-enabled Python and external archive.
+$ResearchPython = "PATH_TO_EXISTING_NUMPY_ENABLED_PYTHON"
+$NaepZip = "C:\Users\Test\Downloads\y49orfp.zip"
+
+& $ResearchPython -B -m unittest discover -s research/naep_orf/tests -v
+& $ResearchPython -B -m research.naep_orf.experiment $NaepZip
+```
+
+Cross-validation uses only the 1,440-case outer-training partition. Each of the five validation folds contains 288 cases. The 360-case outer holdout remains unevaluated. The experiment command reports aggregate metrics only. This retrospective NAEP fluency experiment is separate from adaptive-support classification.
+
 ## Leakage and claims
 
 - **Same-passage evidence.** Passage accuracy and rate share the measurements used to compute passage correct WPM. Neither enters the model feature matrix. The task uses only the list scores, which were administered before passage reading in the study protocol. [NCES study design](https://nces.ed.gov/nationsreportcard/studies/orf/design.aspx)
