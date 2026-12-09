@@ -132,6 +132,50 @@ it("submits the shared fixture only on action and reloads the reporting window a
   }
 });
 
+it("keeps live progress after a session POST is denied for missing consent", async () => {
+  const connection = { ...config(), learnerId: finalizedSession.learner_id };
+  const mock = mockLive("learner");
+
+  jest.useFakeTimers({ now: new Date("2026-01-10T12:00:00Z") });
+  try {
+    render(
+      <DashboardModeBoundary initialMode="live" liveConnection={connection}
+        pendingSession={finalizedSession as ReadingSessionInput} role="learner" periodDays={30}>
+        <Text>DEMO-ONLY-CONTENT</Text>
+      </DashboardModeBoundary>,
+    );
+    await screen.findByText("6 recorded sessions");
+    expect(mock).toHaveBeenCalledTimes(1);
+    expect(mock).toHaveBeenNthCalledWith(1,
+      expect.stringContaining(`/learners/${connection.learnerId}/progress?`),
+      expect.objectContaining({ method: "GET" }),
+    );
+
+    mock.mockResolvedValueOnce(reply({
+      error: {
+        code: "consent_required",
+        message: "Active consent verification interface is not yet available; session ingestion denied.",
+      },
+    }, 403));
+    await act(async () => { fireEvent.press(screen.getByRole("button", { name: "Submit Reading Session" })); });
+
+    expect(mock).toHaveBeenNthCalledWith(2,
+      `${connection.baseUrl}/learner-modelling/reading-sessions`,
+      expect.objectContaining({ method: "POST", body: JSON.stringify(finalizedSession) }),
+    );
+    expect(screen.getByText("Learning-support consent must be confirmed before this report is available.")).toBeTruthy();
+    expect(screen.queryByText("Reading session received.")).toBeNull();
+    expect(screen.queryByText("This reading session was already received.")).toBeNull();
+    expect(mock).toHaveBeenCalledTimes(2);
+    expect(screen.getByText("Live Mode")).toBeTruthy();
+    expect(screen.queryByText("DEMO-ONLY-CONTENT")).toBeNull();
+    expect(screen.getByText("6 recorded sessions")).toBeTruthy();
+    expect(screen.getByText("90 %")).toBeTruthy();
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
 it("does not fall back on logout but permits explicitly returning to Demo Mode", async () => {
   mockLive("learner");
   const view = render(<DashboardModeBoundary liveConnection={config()} role="learner" periodDays={30}><Text>demo</Text></DashboardModeBoundary>);
