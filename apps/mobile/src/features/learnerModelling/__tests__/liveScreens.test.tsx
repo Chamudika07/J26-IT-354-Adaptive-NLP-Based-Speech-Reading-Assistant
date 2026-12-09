@@ -1,8 +1,9 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react-native";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
 import { Text } from "react-native";
+import finalizedSession from "../../../../../backend/tests/fixtures/component4/finalized_session_v1.json";
 import fixtures from "./liveProjectionFixtures.json";
 import { DashboardModeBoundary } from "../components/DashboardModeBoundary";
-import type { LiveConnection } from "../data/component4Client";
+import type { LiveConnection, ReadingSessionInput } from "../data/component4Client";
 import { GuardianSummaryScreen } from "../screens/GuardianSummaryScreen";
 import { EducatorAnalyticsScreen } from "../screens/EducatorAnalyticsScreen";
 import { LearnerProgressScreen } from "../screens/LearnerProgressScreen";
@@ -104,31 +105,31 @@ it("supports explicit cancellation and retry without mounting demo content", asy
   await screen.findByText("6 recorded sessions");
 });
 
-it("submits supplied upstream telemetry only on action and reloads after acknowledgment", async () => {
-  const connection = config();
-  const pendingSession = {
-    learner_id: connection.learnerId, client_session_id: "00000000-0000-4000-8000-000000000002",
-    session_start_time: "2026-01-05T00:00:00Z", session_end_time: "2026-01-05T00:02:00Z",
-    task_type: "independent_reading" as const, difficulty_tier: "intermediate" as const,
-    support_mode: "adaptive" as const, completion_status: "completed" as const,
-    words_attempted: 100, words_correct: 90, target_word_count: 100, active_duration_ms: 60000, total_duration_ms: 70000,
-  };
+it("submits the shared fixture only on action and reloads the reporting window after acknowledgment", async () => {
+  const connection = { ...config(), learnerId: finalizedSession.learner_id };
   const mock = jest.fn(async (url: string | URL | Request, options?: RequestInit) => {
-    if (options?.method === "POST") return reply({ id: "00000000-0000-4000-8000-000000000003", client_session_id: pendingSession.client_session_id, created: true }, 201);
+    if (options?.method === "POST") return reply({ id: "00000000-0000-4000-8000-000000000003", client_session_id: finalizedSession.client_session_id, created: true }, 201);
     const p = new URL(String(url)).searchParams;
     return reply({ ...fixtures.learner, reporting_period: { start_at_utc: p.get("start_at_utc"), end_at_utc: p.get("end_at_utc") } });
   });
   global.fetch = mock as typeof fetch;
-  render(<DashboardModeBoundary liveConnection={connection} pendingSession={pendingSession} role="learner" periodDays={30}><Text>demo</Text></DashboardModeBoundary>);
-  expect(mock).not.toHaveBeenCalled();
-  fireEvent.press(screen.getByText("Use Live Mode"));
-  await screen.findByText("6 recorded sessions");
-  expect(mock).toHaveBeenCalledTimes(1);
-  fireEvent.press(screen.getByText("Submit Reading Session"));
-  await screen.findByText("Reading session received.");
-  await waitFor(() => expect(mock).toHaveBeenCalledTimes(3));
-  expect(mock.mock.calls[1]?.[1]?.body).toBe(JSON.stringify(pendingSession));
-  expect(screen.queryByText("Download AI Report PDF")).toBeNull();
+  jest.useFakeTimers({ now: new Date("2026-01-10T12:00:00Z") });
+  try {
+    render(<DashboardModeBoundary liveConnection={connection} pendingSession={finalizedSession as ReadingSessionInput} role="learner" periodDays={30}><Text>demo</Text></DashboardModeBoundary>);
+    expect(mock).not.toHaveBeenCalled();
+    await act(async () => { fireEvent.press(screen.getByText("Use Live Mode")); });
+    expect(screen.getByText("6 recorded sessions")).toBeTruthy();
+    expect(mock).toHaveBeenCalledTimes(1);
+    await act(async () => { fireEvent.press(screen.getByText("Submit Reading Session")); });
+    expect(screen.getByText("Reading session received.")).toBeTruthy();
+    expect(mock).toHaveBeenCalledTimes(3);
+    expect(mock.mock.calls[1]?.[1]?.body).toBe(JSON.stringify(finalizedSession));
+    expect(mock.mock.calls[2]?.[1]?.method).toBe("GET");
+    expect(mock.mock.calls[2]?.[0]).toBe(mock.mock.calls[0]?.[0]);
+    expect(screen.queryByText("Download AI Report PDF")).toBeNull();
+  } finally {
+    jest.useRealTimers();
+  }
 });
 
 it("does not fall back on logout but permits explicitly returning to Demo Mode", async () => {

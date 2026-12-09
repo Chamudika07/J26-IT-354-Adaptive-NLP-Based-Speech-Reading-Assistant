@@ -1,3 +1,4 @@
+import finalizedSessionJson from "../../../../../backend/tests/fixtures/component4/finalized_session_v1.json";
 import fixtures from "./liveProjectionFixtures.json";
 import { Component4ApiError, createComponent4Client, type LiveConnection, type ReadingSessionInput } from "../data/component4Client";
 import { createLiveDashboardProvider } from "../data/liveDashboardProvider";
@@ -12,10 +13,14 @@ export function response(value: unknown, status = 200): Response {
   return { ok: status >= 200 && status < 300, status, text: async () => JSON.stringify(value), headers: { get: () => null } } as unknown as Response;
 }
 function transport(value: unknown, status = 200) { return jest.fn(async () => response(value, status)); }
-const input = (): ReadingSessionInput => ({ learner_id: connection().learnerId,
-  client_session_id: "00000000-0000-4000-8000-000000000002", task_type: "independent_reading", difficulty_tier: "intermediate",
-  support_mode: "adaptive", completion_status: "completed", session_start_time: "2026-01-05T00:00:00Z", session_end_time: "2026-01-05T00:02:00Z",
-  words_attempted: 100, words_correct: 90, target_word_count: 100, active_duration_ms: 60000, total_duration_ms: 70000 });
+// JSON imports widen enum literals. The client validates the unmodified fixture at submission.
+const finalizedSession = finalizedSessionJson as ReadingSessionInput;
+const ingestionConnection = { ...connection(), learnerId: finalizedSession.learner_id };
+const ingestReceipt = {
+  id: "00000000-0000-4000-8000-000000000003",
+  client_session_id: finalizedSession.client_session_id,
+  created: true,
+};
 
 it.each(["learner", "guardian", "educator"] as const)("maps actual backend %s projector output without new decisions", async role => {
   const mock = transport(fixtures[role]);
@@ -96,23 +101,48 @@ it("cancels before transport and bounds stalled token lookup", async () => {
     expect(mock).not.toHaveBeenCalled();
   } finally { jest.useRealTimers(); }
 });
-it("submits the existing raw contract and verifies the minimal receipt", async () => {
-  const data = input();
-  const receipt = { id: "00000000-0000-4000-8000-000000000003", client_session_id: data.client_session_id, created: true };
-  const mock = transport(receipt, 201);
-  expect(await createComponent4Client(connection(), mock).submitReadingSession(data)).toEqual(receipt);
-  expect(mock).toHaveBeenCalledWith(expect.stringContaining("/reading-sessions"), expect.objectContaining({ method: "POST", body: JSON.stringify(data) }));
-  expect(JSON.parse(JSON.stringify(data))).not.toHaveProperty("calculated_accuracy");
-  await expect(createComponent4Client(connection("guardian"), mock).submitReadingSession(data)).rejects.toMatchObject({ failure: "forbidden" });
+it.each([[201, true], [200, false]] as const)("sends the shared fixture unchanged and accepts a %i receipt", async (status, created) => {
+  const receipt = { ...ingestReceipt, created };
+  const mock = jest.fn<Promise<Response>, Parameters<typeof fetch>>().mockResolvedValue(response(receipt, status));
+  const client = createComponent4Client(ingestionConnection, mock);
+
+  await expect(client.submitReadingSession(finalizedSession)).resolves.toEqual(receipt);
+  expect(mock).toHaveBeenCalledTimes(1);
+  expect(mock).toHaveBeenCalledWith(
+    "https://readbuddy.example/api/v1/learner-modelling/reading-sessions",
+    expect.objectContaining({ method: "POST" }),
+  );
+  const body = JSON.parse(String(mock.mock.calls[0]?.[1]?.body));
+  expect(body).toStrictEqual(finalizedSessionJson);
+  expect(body.replay_count).toBe(0);
+  for (const field of ["document_id", "hesitation_count", "pause_count", "total_pause_duration_ms", "calculated_accuracy"]) {
+    expect(body).not.toHaveProperty(field);
+  }
+});
+it.each([
+  { ...ingestReceipt, client_session_id: "00000000-0000-4000-8000-000000000099" },
+  { ...ingestReceipt, id: "invalid-uuid" },
+  { id: ingestReceipt.id, client_session_id: ingestReceipt.client_session_id },
+])("rejects a mismatched or malformed ingestion receipt %#", async receipt => {
+  const client = createComponent4Client(ingestionConnection, transport(receipt, 201));
+  await expect(client.submitReadingSession(finalizedSession)).rejects.toMatchObject({ failure: "invalid_response" });
 });
 it("rejects invalid telemetry, wrong learner and forged fields before submission", async () => {
   const mock = transport({});
-  for (const data of [{ ...input(), words_correct: 101 }, { ...input(), learner_id: "00000000-0000-4000-8000-000000000099" }, { ...input(), active_duration_ms: 80000 }, { ...input(), calculated_accuracy: 1 }]) {
-    await expect(createComponent4Client(connection(), mock).submitReadingSession(data)).rejects.toMatchObject({ failure: "invalid_request" });
+  const client = createComponent4Client(ingestionConnection, mock);
+  for (const data of [
+    { ...finalizedSession, words_correct: finalizedSession.words_attempted + 1 },
+    { ...finalizedSession, learner_id: connection().learnerId },
+    { ...finalizedSession, active_duration_ms: finalizedSession.total_duration_ms + 1 },
+    { ...finalizedSession, calculated_accuracy: 1 },
+  ]) {
+    await expect(client.submitReadingSession(data)).rejects.toMatchObject({ failure: "invalid_request" });
   }
+  await expect(createComponent4Client({ ...ingestionConnection, role: "guardian" }, mock).submitReadingSession(finalizedSession))
+    .rejects.toMatchObject({ failure: "forbidden" });
   expect(mock).not.toHaveBeenCalled();
 });
 it("rejects unsupported schema values without adding defaults", () => {
   expect(validateContract("LearnerProgressProjection", { ...fixtures.learner, contexts: null })).toBe(false);
-  expect(validateContract("ReadingSessionIngest", { ...input(), completion_status: "fake" })).toBe(false);
+  expect(validateContract("ReadingSessionIngest", { ...finalizedSession, completion_status: "fake" })).toBe(false);
 });

@@ -85,9 +85,13 @@ response as successful only when it includes a valid receipt.
 
 The [fictional fixture](../apps/backend/tests/fixtures/component4/finalized_session_v1.json)
 uses test UUIDs and invented measurements. It contains a measured zero for
-replay and omits unmeasured hesitation and pause values. The HTTP acceptance
-tests provide fake repository boundaries and use test-only identity and consent
-overrides for the success path. The fixture contains no authorization material.
+replay and omits unmeasured hesitation and pause values. The fixture contains no
+authorization material. The [mobile client tests](../apps/mobile/src/features/learnerModelling/__tests__/liveBackend.test.ts)
+and [screen tests](../apps/mobile/src/features/learnerModelling/__tests__/liveScreens.test.tsx)
+import this JSON directly and send it through mocked transport. The
+[FastAPI receiver tests](../apps/backend/tests/unit/test_learner_http_api.py)
+load the same fixture, validate it against `ReadingSessionIngest` and bind its
+learner ID to a synthetic authorized learner for the success path.
 
 ## Consent remains blocked
 
@@ -111,17 +115,16 @@ Auth/session and Learners relationship implementations are reused without edits.
 
 ## Exact remaining mobile integration work
 
-- Home/Profile observations, Analytics, Guardian and Educator still use demo or
-  prepared evidence. `data/dashboardProvider.ts` has no live network provider.
-  After consent integration, add an authenticated provider that obtains authorized
-  learner IDs from the shared Learners API, supplies reporting bounds, validates
-  separate role responses, maps units/limitations to presentation types and handles
-  401/403/404/422/503 without sample fallback. Never pass Learner responses to other
-  roles or treat the demo switcher as authentication.
+- The mobile live provider and client accept a host-supplied authenticated
+  connection for role-specific projections. The mocked screen tests verify that
+  consent denial does not show fictional evidence. Live access still requires an
+  approved consent evaluator and a host-supplied authorized learner ID.
 - Reading Results scenarios are not authoritative Speech telemetry. Finalize the
   upstream measurement mapping to `ReadingSessionIngest` before real submissions.
-  Do not submit prepared scenarios as actual learner records. Re-fetch the same
-  reporting window after successful ingestion; a receipt is not a dashboard.
+  Do not submit prepared scenarios as actual learner records. With the clock held
+  fixed, the mocked screen test verifies that a valid receipt triggers a fresh GET
+  for the same learner and reporting bounds. The app recalculates the rolling bounds
+  at refresh. A real Component 3 producer wired to mobile ingestion remains missing.
 - Identity/profile and accessibility preferences already have shared
   `/api/v1/learners` APIs. Do not duplicate their writes in Component 4 or confuse
   temporary demo identity with verified learner identity.
@@ -136,9 +139,10 @@ Auth/session and Learners relationship implementations are reused without edits.
 
 ## Verification scope
 
-HTTP tests use real Component 4 services, analytics and role projectors with mocked
-auth/repository boundaries and explicit synthetic consent. They do not rerun
-PostgreSQL fixtures (which automatically migrate), access PostgreSQL or establish
-end-to-end production/mobile readiness. The user's completed PostgreSQL tests are
-separate from HTTP-layer verification. No dependencies, mobile files, teammate
-modules, database models or migration files are changed by this step.
+The shared fixture verifies compatibility at two test boundaries. Mobile Jest
+exercises serialized requests, receipt validation and refresh using mocked HTTP.
+The FastAPI receiver exercises real Component 4 services, analytics and role
+projectors with mocked storage and test-only identity and consent overrides. It
+checks the new, exact-retry and changed-retry cases at the receiver boundary.
+These checks do not exercise PostgreSQL transactions, a real session producer or
+an approved live consent decision. The shared consent checker still fails closed.
